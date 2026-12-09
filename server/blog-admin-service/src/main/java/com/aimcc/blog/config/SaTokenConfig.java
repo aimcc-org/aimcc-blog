@@ -23,6 +23,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
                 .addPathPatterns("/admin/**")
                 .excludePathPatterns(
                         "/admin/login",
+                        // 角色图推送的图片：页面用 <img> 显示，这类请求带不上登录凭证，按约定允许不登录访问
+                        PushImageConfig.IMAGE_PATH_PATTERN,
                         "/admin/v3/api-docs",
                         "/admin/v3/api-docs/**",
                         "/admin/swagger-ui.html",
