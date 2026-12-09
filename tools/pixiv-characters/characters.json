@@ -1,0 +1,12 @@
+[
+  { "id": "ellen_joe", "name": "艾莲·乔", "series": "绝区零", "tag": "エレン・ジョー" },
+  { "id": "yukinoshita_yukino", "name": "雪之下雪乃", "series": "我的青春恋爱物语果然有问题", "tag": "雪ノ下雪乃" },
+  { "id": "yuigahama_yui", "name": "由比滨结衣", "series": "我的青春恋爱物语果然有问题", "tag": "由比ヶ浜結衣" },
+  { "id": "furina", "name": "芙宁娜", "series": "原神", "tag": "フリーナ(原神)" },
+  { "id": "laevatain", "name": "莱万汀", "series": "明日方舟：终末地", "tag": "レーヴァテイン(アークナイツ:エンドフィールド)" },
+  { "id": "rover_female", "name": "漂泊者（女）", "series": "鸣潮", "tag": "鳴潮主人公" },
+  { "id": "raiden_shogun", "name": "雷电将军", "series": "原神", "tag": "雷電将軍" },
+  { "id": "hu_tao", "name": "胡桃", "series": "原神", "tag": "胡桃(原神)" },
+  { "id": "hiyuki", "name": "绯雪", "series": "鸣潮", "tag": "緋雪(鳴潮)" },
+  { "id": "cartethyia", "name": "卡提希亚", "series": "鸣潮", "tag": "カルテシア(鳴潮)" }
+]

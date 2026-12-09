@@ -1,0 +1,92 @@
+name: Fetch character images
+
+# 每天 09:30（北京时间）在 GitHub 的海外机器上去 pixiv 按角色抓图。
+# 国内服务器连不上 pixiv，所以抓图放在这里做；服务器只负责从 Release 取结果。
+# 只产出 Release（tag 以 chars- 开头），不往 main 提交任何文件，
+# 因此不会触发 deploy.yml 的构建部署。
+
+on:
+  schedule:
+    # UTC 01:30 = 北京时间 09:30
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '试跑：只搜索不下载，用来验证登录凭证和角色标签'
+        type: boolean
+        default: false
+      only:
+        description: '只处理 id 含该关键字的角色，留空则全部处理'
+        type: string
+        default: ''
+
+# 创建和删除 Release 需要仓库写权限
+permissions:
+  contents: write
+
+# 同一时刻只允许一个抓图任务，避免手动触发和定时触发撞车
+concurrency:
+  group: character-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # 登录凭证放在仓库 Secret 里，这里只把它交给当前这一步
+      - name: Fetch from pixiv
+        env:
+          PIXIV_PHPSESSID: ${{ secrets.PIXIV_PHPSESSID }}
+        run: |
+          set -e
+          args=""
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}" = "true" ]; then
+            args="$args --dry-run"
+          fi
+          if [ -n "${{ inputs.only }}" ]; then
+            args="$args --only ${{ inputs.only }}"
+          fi
+          python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" $args
+
+      # 日期按北京时间算，tag 形如 chars-20261209；同一天重复跑会覆盖同一个 Release
+      - name: Compute release tag
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        run: echo "RELEASE_TAG=chars-$(date -u -d '+8 hours' +%Y%m%d)" >> "$GITHUB_ENV"
+
+      # 试跑不产出任何文件，直接结束
+      - name: Create release
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          files: characters.zip
+          fail_on_unmatched_files: true
+
+      # 候选图只保留 7 天，和你定的「候选池 7 天过期」保持一致
+      - name: Delete expired releases
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cutoff=$(date -u -d '7 days ago' +%s)
+          gh release list --limit 200 --json tagName,publishedAt \
+            --jq '.[] | select(.tagName | startswith("chars-")) | [.tagName, .publishedAt] | @tsv' > expired.tsv
+          while IFS=$'\t' read -r tag published; do
+            published_at=$(date -u -d "$published" +%s)
+            if [ "$published_at" -lt "$cutoff" ]; then
+              echo "删除过期 Release：$tag"
+              gh release delete "$tag" --yes --cleanup-tag
+            fi
+          done < expired.tsv

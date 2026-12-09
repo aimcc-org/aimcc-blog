@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""按角色清单去 pixiv 搜图，下载原图后打成一个 zip。
+
+运行在 GitHub Actions 的海外机器上（国内服务器连不上 pixiv）。
+产出两样东西，放在输出目录里：
+  - manifest.json  每张图的元信息（角色、作品名、作者、pixiv 链接、文件名）
+  - <角色 id>/<作品 id>.<扩展名>  原图
+最后由 character-fetch.yml 把整个目录压成 zip 传到 Release。
+
+登录凭证从环境变量 PIXIV_PHPSESSID 读取，不写在任何文件里。
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+PIXIV_REFERER = "https://www.pixiv.net/"
+SEARCH_URL = "https://www.pixiv.net/ajax/search/artworks/"
+ORIGINAL_MARKER = "/img-original/"
+THUMB_SUFFIX = "_square1200"
+# 原图扩展名只能猜：缩略图地址里是 jpg，原图可能是 png
+ORIGINAL_EXTENSIONS = ["jpg", "png"]
+# 单张原图上限，超过的跳过（pixiv 个别原图几十 MB，没必要进中转仓）
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+# 每次请求之间的间隔，避免触发风控
+REQUEST_INTERVAL_SECONDS = 2
+REQUEST_TIMEOUT_SECONDS = 30
+
+
+def build_headers(session_id):
+    headers = {}
+    headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    headers["Accept"] = "application/json"
+    headers["Referer"] = PIXIV_REFERER
+    headers["X-User-Timezone-Id"] = "Asia/Shanghai"
+    if session_id != "":
+        headers["Cookie"] = "PHPSESSID=" + session_id
+    return headers
+
+
+def http_get(url, headers):
+    """发一次 GET，返回响应内容；非 200 直接抛异常，由调用方决定怎么处理。"""
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        return response.read()
+
+
+def search(session_id, tag):
+    """搜一页（48 条左右），返回作品列表。"""
+    encoded = urllib.parse.quote(tag, safe="")
+    params = {}
+    params["word"] = tag
+    params["order"] = "date_d"
+    params["mode"] = "safe"
+    params["p"] = "1"
+    params["s_mode"] = "s_tag"
+    params["type"] = "illust_and_ugoira"
+    params["lang"] = "ja"
+    url = SEARCH_URL + encoded + "?" + urllib.parse.urlencode(params)
+    body = http_get(url, build_headers(session_id))
+    data = json.loads(body.decode("utf-8"))
+    if data.get("error"):
+        message = data.get("message", "")
+        raise RuntimeError("pixiv 搜索接口返回错误：" + str(message))
+    body_data = data.get("body", {})
+    result = body_data.get("illustManga", {})
+    return result.get("items", [])
+
+
+def is_acceptable(item):
+    """过滤掉 R-18、AI 生成和多页漫画，只留单张插画。"""
+    # xRestrict：0 全年龄，1 R-18，2 R-18G
+    if item.get("xRestrict", 0) != 0:
+        return False
+    # illustType：0 插画，1 动图，2 多页漫画
+    if item.get("illustType", 0) == 2:
+        return False
+    # ai_type：2 表示 AI 生成作品
+    if item.get("ai_type", 0) == 2:
+        return False
+    return True
+
+
+def pick(items, limit):
+    """按接口给的顺序（最新优先）取前 limit 张合格作品。"""
+    picked = []
+    for item in items:
+        if len(picked) >= limit:
+            break
+        if not is_acceptable(item):
+            continue
+        picked.append(item)
+    return picked
+
+
+def original_base_url(item):
+    """从方形缩略图地址推出原图地址（不含扩展名）。
+
+    缩略图：https://i.pximg.net/c/250x250_80_a2/img-original/img/2026/12/08/12/00/03/12345678_p0_square1200.jpg
+    原图：  https://i.pximg.net/img-original/img/2026/12/08/12/00/03/12345678_p0
+    """
+    thumb_url = item.get("url", "")
+    position = thumb_url.find(ORIGINAL_MARKER)
+    if position < 0:
+        return ""
+    base = "https://i.pximg.net" + thumb_url[position:]
+    base = base.replace(THUMB_SUFFIX, "")
+    dot = base.rfind(".")
+    if dot < 0:
+        return ""
+    return base[:dot]
+
+
+def download_original(base_url, headers):
+    """逐个扩展名尝试，返回 (图片内容, 扩展名)；都不是就返回 (None, "")。"""
+    for extension in ORIGINAL_EXTENSIONS:
+        url = base_url + "." + extension
+        try:
+            content = http_get(url, headers)
+        except urllib.error.HTTPError:
+            continue
+        if len(content) > MAX_IMAGE_BYTES:
+            raise RuntimeError("原图超过 %d MB，跳过" % (MAX_IMAGE_BYTES // 1024 // 1024))
+        return content, extension
+    return None, ""
+
+
+def tag_names(item):
+    names = []
+    for tag in item.get("tags", []):
+        name = tag.get("tag", "")
+        if name != "":
+            names.append(name)
+    return names
+
+
+def process_character(character, limit, session_id, dry_run, out_dir):
+    """处理一个角色：搜索 → 筛选 →（非试跑时）下载。返回 (保存的条目列表, 接口返回条数, 过滤后合格张数)。"""
+    tag = character["tag"]
+    items = search(session_id, tag)
+    candidates = pick(items, limit)
+    saved = []
+    if dry_run:
+        return saved, len(items), len(candidates)
+
+    os.makedirs(os.path.join(out_dir, character["id"]), exist_ok=True)
+    for item in candidates:
+        time.sleep(REQUEST_INTERVAL_SECONDS)
+        base_url = original_base_url(item)
+        if base_url == "":
+            continue
+        content = None
+        extension = ""
+        try:
+            content, extension = download_original(base_url, build_headers(session_id))
+        except Exception as error:
+            print("  下载失败 作品 %s：%s" % (item.get("id"), error))
+            continue
+        if content is None:
+            continue
+        file_name = str(item["id"]) + "." + extension
+        file_path = os.path.join(out_dir, character["id"], file_name)
+        with open(file_path, "wb") as file:
+            file.write(content)
+
+        entry = {}
+        entry["file"] = character["id"] + "/" + file_name
+        entry["character_id"] = character["id"]
+        entry["character_name"] = character["name"]
+        entry["series"] = character["series"]
+        entry["pixiv_id"] = item["id"]
+        entry["title"] = item.get("title", "")
+        entry["author"] = item.get("userName", "")
+        entry["page_url"] = "https://www.pixiv.net/artworks/" + str(item["id"])
+        entry["tags"] = tag_names(item)
+        saved.append(entry)
+        print("  已保存 #%s %s（%s，%.1f MB）" % (item["id"], entry["title"][:30], entry["author"], len(content) / 1024 / 1024))
+    return saved, len(items), len(candidates)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--characters", default="characters.json", help="角色清单文件")
+    parser.add_argument("--out", default="out", help="输出目录")
+    parser.add_argument("--limit", type=int, default=3, help="每个角色最多取几张")
+    parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
+    parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
+    args = parser.parse_args()
+
+    session_id = os.environ.get("PIXIV_PHPSESSID", "")
+    if session_id == "":
+        print("缺少环境变量 PIXIV_PHPSESSID，无法登录 pixiv")
+        return 2
+
+    with open(args.characters, encoding="utf-8") as file:
+        characters = json.load(file)
+
+    manifest = []
+    total_saved = 0
+    failed_characters = []
+    for character in characters:
+        if args.only != "" and args.only not in character["id"]:
+            continue
+        print("搜索 %s（%s）…" % (character["name"], character["tag"]))
+        try:
+            saved, result_count, acceptable_count = process_character(character, args.limit, session_id, args.dry_run, args.out)
+        except Exception as error:
+            print("  失败：%s" % error)
+            failed_characters.append(character["name"])
+            continue
+        manifest.extend(saved)
+        total_saved += len(saved)
+        print("  接口返回 %d 条，过滤后合格 %d 张，本次取用 %d 张" % (result_count, acceptable_count, len(saved)))
+        time.sleep(REQUEST_INTERVAL_SECONDS)
+
+    print("")
+    print("==== 汇总 ====")
+    print("角色数 %d，保存图片 %d 张，失败角色 %d 个" % (len(characters), total_saved, len(failed_characters)))
+    for name in failed_characters:
+        print("  失败：" + name)
+
+    if args.dry_run:
+        return 0
+    if total_saved == 0:
+        print("一张图都没抓到，不打包，让任务以失败告终")
+        return 1
+
+    manifest_path = os.path.join(args.out, "manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as file:
+        json.dump(manifest, file, ensure_ascii=False, indent=2)
+
+    zip_path = "characters.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for root_dir, _, files in os.walk(args.out):
+            for file_name in files:
+                file_path = os.path.join(root_dir, file_name)
+                archive.write(file_path, os.path.relpath(file_path, args.out))
+    zip_mb = os.path.getsize(zip_path) / 1024 / 1024
+    print("已打包 %s（%.1f MB）" % (zip_path, zip_mb))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
