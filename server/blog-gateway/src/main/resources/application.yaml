@@ -16,6 +16,14 @@ spring:
           #   lb:// 后面的名字 = 后端 spring.application.name，Eureka 名册里的 key
           # 网关每次转发时从本地缓存的实例列表里挑一个，多个副本自然被轮流使用
           routes:
+            # 角色图推送：图片文件只存在 B 机，所以推送相关的请求必须固定交给 B 机的 admin，
+            # 不能参与下面的轮询。order 比 admin-api 更小，才能优先匹配到这条
+            # （地址形如 47.94.110.198:8082，由 WORKER_ADMIN_ADDRESS 注入；本机跑 jar 默认连本机的 admin）
+            - id: admin-push-api
+              uri: http://${WORKER_ADMIN_ADDRESS:localhost:8082}
+              order: -2
+              predicates:
+                - Path=/api/admin/push/**
             # 管理路由必须排在前面：/api/admin/** 同时命中下面那条 /api/**
             # 用 order 显式压到最优先，不依赖 YAML 书写顺序
             - id: admin-api

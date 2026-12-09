@@ -178,6 +178,8 @@ services:
     environment:
       # 后端地址不再写死：网关按 lb://服务名 到这里查实例列表
       EUREKA_URL: "http://eureka:8761/eureka"
+      # 角色图推送的固定转发目标：图片文件只在 B 机，推送相关的请求不参与轮询，直接发给 B 机的 admin
+      WORKER_ADMIN_ADDRESS: "47.94.110.198:8082"
     healthcheck:
       # 网关没有 context-path，health 在根路径
       test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8080/actuator/health"]
