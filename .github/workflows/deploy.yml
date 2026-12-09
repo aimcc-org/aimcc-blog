@@ -206,8 +206,6 @@ jobs:
       # B 机（北京轻量）：public + admin 各一个副本
       # ============================================================
       # 位置放在 A 机后端之后：先让 A 的 public 和网关就绪，再让 B 的 admin 跟上
-      # 注意：CI 不执行数据库迁移，表结构变更仍需在 A 机上手动跑 migration 容器；
-      #      B 机的 admin 用的是 A 机的库，所以表没就绪时 B 会先挂掉
       - name: Sync worker compose
         run: |
           scp deploy/compose-worker.yml root@${{ secrets.B_SERVER_IP }}:/opt/blog-worker/docker-compose.yml.new
