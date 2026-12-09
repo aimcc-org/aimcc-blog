@@ -29,6 +29,14 @@ spring:
 mybatis-plus:
   mapper-locations: classpath:mapper/*.xml
 
+# 角色图推送：取图任务的配置。默认关闭，只有负责存图片的那台机器在部署配置里打开
+push:
+  import:
+    enabled: ${PUSH_IMPORT_ENABLED:false}
+    image-dir: ${IMAGE_DIR:/data/images}
+    repo: aimcc-org/aimcc-blog
+    candidate-ttl-days: 7
+
 management:
   endpoints:
     web:

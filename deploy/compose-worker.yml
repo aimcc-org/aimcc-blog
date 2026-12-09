@@ -70,8 +70,17 @@ services:
       EUREKA_URL: "http://47.99.174.185:8761/eureka"
       EUREKA_INSTANCE_IP_ADDRESS: "47.94.110.198"
       EUREKA_INSTANCE_NON_SECURE_PORT: 8082
+      # ---------- 角色图推送 ----------
+      # 图片文件存在本机，所以取图任务只在本机打开；A 机的 admin 没有这一行，任务不会加载
+      PUSH_IMPORT_ENABLED: "true"
+      # 图片根目录：容器里和宿主机上是同一个路径，程序按它拼图片路径
+      IMAGE_DIR: "/data/images"
       # 生产环境关闭接口文档
       SPRINGDOC_ENABLED: "false"
+    # 把宿主机的 /data/images 挂进容器。不挂的话，图片会存进容器自己的文件层，
+    # 每次部署重建容器时全部丢失。宿主机上需要先建好这个目录：mkdir -p /data/images
+    volumes:
+      - /data/images:/data/images
     healthcheck:
       test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8082/api/actuator/health"]
       interval: 10s
