@@ -1,0 +1,50 @@
+package com.aimcc.blog.service;
+
+import com.aimcc.blog.dto.PushCandidateVO;
+import com.aimcc.blog.dto.PushCharacterRequest;
+import com.aimcc.blog.dto.PushCharacterVO;
+import com.aimcc.blog.dto.PushCollectionVO;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 角色图推送：今日候选、收藏、角色管理
+ */
+public interface PushService {
+
+    /**
+     * 查询某一天还没处理的候选图；date 为 null 时指今天（北京时间）
+     */
+    List<PushCandidateVO> listCandidates(LocalDate date);
+
+    /**
+     * 收藏一张候选图，并把图片文件挪到收藏目录
+     *
+     * @param candidateId 候选图 id
+     * @param note        备注，可以不写
+     * @return 收藏记录 id
+     */
+    Long collect(Long candidateId, String note);
+
+    /**
+     * 收藏列表（分页）；characterId 为 null 时不按角色筛选
+     */
+    Page<PushCollectionVO> listCollections(Long characterId, int page, int size);
+
+    /**
+     * 角色列表，按排序号从小到大
+     */
+    List<PushCharacterVO> listCharacters();
+
+    /**
+     * 新增角色，返回角色 id
+     */
+    Long addCharacter(PushCharacterRequest request);
+
+    /**
+     * 修改角色
+     */
+    void updateCharacter(Long id, PushCharacterRequest request);
+}
