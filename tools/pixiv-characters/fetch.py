@@ -186,7 +186,7 @@ def process_character(character, limit, session_id, dry_run, out_dir):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--characters", default="characters.json", help="角色清单文件")
+    parser.add_argument("--characters", default="", help="角色清单文件，默认用脚本同目录下的 characters.json")
     parser.add_argument("--out", default="out", help="输出目录")
     parser.add_argument("--limit", type=int, default=3, help="每个角色最多取几张")
     parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
@@ -198,7 +198,13 @@ def main():
         print("缺少环境变量 PIXIV_PHPSESSID，无法登录 pixiv")
         return 2
 
-    with open(args.characters, encoding="utf-8") as file:
+    # 默认按脚本所在位置找清单，这样任务在哪个目录下启动都能找到
+    characters_path = args.characters
+    if characters_path == "":
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        characters_path = os.path.join(script_dir, "characters.json")
+
+    with open(characters_path, encoding="utf-8") as file:
         characters = json.load(file)
 
     manifest = []
