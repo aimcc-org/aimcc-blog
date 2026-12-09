@@ -22,10 +22,9 @@ import zipfile
 
 PIXIV_REFERER = "https://www.pixiv.net/"
 SEARCH_URL = "https://www.pixiv.net/ajax/search/artworks/"
-ORIGINAL_MARKER = "/img-original/"
-THUMB_SUFFIX = "_square1200"
-# 原图扩展名只能猜：缩略图地址里是 jpg，原图可能是 png
 ORIGINAL_EXTENSIONS = ["jpg", "png"]
+# 缩略图地址里日期目录的起点：…/img-master/img/2026/12/08/…
+DATE_DIR_MARKER = "/img/"
 # 单张原图上限，超过的跳过（pixiv 个别原图几十 MB，没必要进中转仓）
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 # 每次请求之间的间隔，避免触发风控
@@ -76,7 +75,8 @@ def search(session_id, tag):
         raise RuntimeError("pixiv 搜索接口返回错误：" + str(message))
     body_data = data.get("body", {})
     result = body_data.get("illustManga", {})
-    items = result.get("items", [])
+    # pixiv 把作品列表放在 data 字段里；total 是这个标签下的作品总数
+    items = result.get("data", [])
     if len(items) == 0:
         # 一条都没有时把原始返回的开头打出来，用来判断是被限制还是返回格式变了
         print("  [诊断] HTTP %d，返回 %d 字节，开头：%s" % (status, len(body), body[:600].decode("utf-8", "ignore")))
@@ -110,21 +110,21 @@ def pick(items, limit):
 
 
 def original_base_url(item):
-    """从方形缩略图地址推出原图地址（不含扩展名）。
+    """从缩略图地址推出原图地址（不含扩展名）。
 
-    缩略图：https://i.pximg.net/c/250x250_80_a2/img-original/img/2026/12/08/12/00/03/12345678_p0_square1200.jpg
-    原图：  https://i.pximg.net/img-original/img/2026/12/08/12/00/03/12345678_p0
+    缩略图：https://i.pximg.net/c/250x250_80_a2/img-master/img/2026/12/08/11/30/10/153020047_p0_square1200.jpg
+    原图：  https://i.pximg.net/img-original/img/2026/12/08/11/30/10/153020047_p0
+    两者的日期目录相同，只有 img-master 和 img-original 这一段不一样。
     """
     thumb_url = item.get("url", "")
-    position = thumb_url.find(ORIGINAL_MARKER)
+    position = thumb_url.find(DATE_DIR_MARKER)
     if position < 0:
         return ""
-    base = "https://i.pximg.net" + thumb_url[position:]
-    base = base.replace(THUMB_SUFFIX, "")
-    dot = base.rfind(".")
-    if dot < 0:
+    date_dir = thumb_url[position:]
+    slash = date_dir.rfind("/")
+    if slash < 0:
         return ""
-    return base[:dot]
+    return "https://i.pximg.net/img-original/" + date_dir[:slash].lstrip("/") + "/" + str(item["id"]) + "_p0"
 
 
 def download_original(base_url, headers):
@@ -144,7 +144,11 @@ def download_original(base_url, headers):
 def tag_names(item):
     names = []
     for tag in item.get("tags", []):
-        name = tag.get("tag", "")
+        # 实测返回的是字符串数组；兼容一下 {tag: ...} 对象的写法
+        if isinstance(tag, dict):
+            name = tag.get("tag", "")
+        else:
+            name = str(tag)
         if name != "":
             names.append(name)
     return names
@@ -153,7 +157,17 @@ def tag_names(item):
 def process_character(character, limit, session_id, dry_run, out_dir):
     """处理一个角色：搜索 → 筛选 →（非试跑时）下载。返回 (保存的条目列表, 接口返回条数, 过滤后合格张数)。"""
     tag = character["tag"]
-    items = search(session_id, tag)
+    # 主标签搜不到时，依次试备用标签，用第一个有结果的
+    tags_to_try = [tag]
+    tags_to_try.extend(character.get("alt_tags", []))
+    items = []
+    for candidate_tag in tags_to_try:
+        items = search(session_id, candidate_tag)
+        if len(tags_to_try) > 1:
+            print("  标签「%s」返回 %d 条" % (candidate_tag, len(items)))
+        if len(items) > 0:
+            break
+        time.sleep(REQUEST_INTERVAL_SECONDS)
     candidates = pick(items, limit)
     saved = []
     if dry_run:
