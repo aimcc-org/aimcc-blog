@@ -88,8 +88,8 @@ def is_acceptable(item):
     # xRestrict：0 全年龄，1 R-18，2 R-18G
     if item.get("xRestrict", 0) != 0:
         return False
-    # illustType：0 插画，1 动图，2 多页漫画
-    if item.get("illustType", 0) == 2:
+    # illustType：0 插画，1 动图，2 多页漫画；动图的原图是另一套地址，这里不取
+    if item.get("illustType", 0) != 0:
         return False
     # ai_type：2 表示 AI 生成作品
     if item.get("ai_type", 0) == 2:
@@ -128,17 +128,19 @@ def original_base_url(item):
 
 
 def download_original(base_url, headers):
-    """逐个扩展名尝试，返回 (图片内容, 扩展名)；都不是就返回 (None, "")。"""
+    """逐个扩展名尝试，返回 (图片内容, 扩展名, 失败说明)；都失败时图片内容为 None。"""
+    failures = []
     for extension in ORIGINAL_EXTENSIONS:
         url = base_url + "." + extension
         try:
             content = http_get(url, headers)
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as error:
+            failures.append("%s 返回 HTTP %d" % (extension, error.code))
             continue
         if len(content) > MAX_IMAGE_BYTES:
             raise RuntimeError("原图超过 %d MB，跳过" % (MAX_IMAGE_BYTES // 1024 // 1024))
-        return content, extension
-    return None, ""
+        return content, extension, ""
+    return None, "", "；".join(failures)
 
 
 def tag_names(item):
@@ -175,18 +177,23 @@ def process_character(character, limit, session_id, dry_run, out_dir):
 
     os.makedirs(os.path.join(out_dir, character["id"]), exist_ok=True)
     for item in candidates:
+        # 把候选图的名字和标签打出来，方便核对搜到的是不是这个角色
+        print("  候选 #%s %s | 标签：%s" % (item.get("id"), item.get("title", "")[:24], " ".join(tag_names(item)[:6])))
         time.sleep(REQUEST_INTERVAL_SECONDS)
         base_url = original_base_url(item)
         if base_url == "":
+            print("  下载失败 作品 %s：从缩略图地址推不出原图地址（%s）" % (item.get("id"), item.get("url", "")))
             continue
         content = None
         extension = ""
+        failure_note = ""
         try:
-            content, extension = download_original(base_url, build_headers(session_id))
+            content, extension, failure_note = download_original(base_url, build_headers(session_id))
         except Exception as error:
             print("  下载失败 作品 %s：%s" % (item.get("id"), error))
             continue
         if content is None:
+            print("  下载失败 作品 %s：%s（%s）" % (item.get("id"), failure_note, base_url))
             continue
         file_name = str(item["id"]) + "." + extension
         file_path = os.path.join(out_dir, character["id"], file_name)
