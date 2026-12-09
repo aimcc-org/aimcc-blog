@@ -44,11 +44,17 @@ def build_headers(session_id):
     return headers
 
 
-def http_get(url, headers):
-    """发一次 GET，返回响应内容；非 200 直接抛异常，由调用方决定怎么处理。"""
+def http_get_full(url, headers):
+    """发一次 GET，返回 (HTTP 状态码, 响应内容)。"""
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-        return response.read()
+        return response.status, response.read()
+
+
+def http_get(url, headers):
+    """发一次 GET，返回响应内容；非 200 直接抛异常，由调用方决定怎么处理。"""
+    _, content = http_get_full(url, headers)
+    return content
 
 
 def search(session_id, tag):
@@ -63,14 +69,18 @@ def search(session_id, tag):
     params["type"] = "illust_and_ugoira"
     params["lang"] = "ja"
     url = SEARCH_URL + encoded + "?" + urllib.parse.urlencode(params)
-    body = http_get(url, build_headers(session_id))
+    status, body = http_get_full(url, build_headers(session_id))
     data = json.loads(body.decode("utf-8"))
     if data.get("error"):
         message = data.get("message", "")
         raise RuntimeError("pixiv 搜索接口返回错误：" + str(message))
     body_data = data.get("body", {})
     result = body_data.get("illustManga", {})
-    return result.get("items", [])
+    items = result.get("items", [])
+    if len(items) == 0:
+        # 一条都没有时把原始返回的开头打出来，用来判断是被限制还是返回格式变了
+        print("  [诊断] HTTP %d，返回 %d 字节，开头：%s" % (status, len(body), body[:600].decode("utf-8", "ignore")))
+    return items
 
 
 def is_acceptable(item):
