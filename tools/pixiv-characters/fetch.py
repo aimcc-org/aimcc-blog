@@ -84,27 +84,47 @@ def search(session_id, tag):
 
 
 def is_acceptable(item):
-    """过滤掉 R-18、AI 生成和多页漫画，只留单张插画。"""
+    """过滤掉 R-18、动图和多页漫画，只留普通插画。AI 生成的作品不过滤，照常参与挑选。"""
     # xRestrict：0 全年龄，1 R-18，2 R-18G
     if item.get("xRestrict", 0) != 0:
         return False
     # illustType：0 插画，1 动图，2 多页漫画；动图的原图是另一套地址，这里不取
     if item.get("illustType", 0) != 0:
         return False
-    # ai_type：2 表示 AI 生成作品
-    if item.get("ai_type", 0) == 2:
-        return False
     return True
 
 
-def pick(items, limit):
-    """按接口给的顺序（最新优先）取前 limit 张合格作品。"""
-    picked = []
+def pick(items, limit, tag, seen_ids):
+    """从一页结果里选出要下载的作品。
+
+    接口默认按“最新”排序，最新作品里有不少是多人合集或只是顺带画到这个角色。
+    这里优先选「角色标签排在第一位」的作品，也就是这张图主要画的就是这个角色；
+    同分的话保持原来的新旧顺序。同一个作品已经给别的角色下载过就不再选。
+    """
+    acceptable = []
     for item in items:
-        if len(picked) >= limit:
-            break
+        if item.get("id") in seen_ids:
+            continue
         if not is_acceptable(item):
             continue
+        acceptable.append(item)
+
+    main_subject = []
+    others = []
+    for item in acceptable:
+        names = tag_names(item)
+        if len(names) > 0 and names[0] == tag:
+            main_subject.append(item)
+        else:
+            others.append(item)
+
+    ordered = []
+    ordered.extend(main_subject)
+    ordered.extend(others)
+    picked = []
+    for item in ordered:
+        if len(picked) >= limit:
+            break
         picked.append(item)
     return picked
 
@@ -156,21 +176,25 @@ def tag_names(item):
     return names
 
 
-def process_character(character, limit, session_id, dry_run, out_dir):
+def process_character(character, limit, session_id, dry_run, out_dir, seen_ids):
     """处理一个角色：搜索 → 筛选 →（非试跑时）下载。返回 (保存的条目列表, 接口返回条数, 过滤后合格张数)。"""
     tag = character["tag"]
     # 主标签搜不到时，依次试备用标签，用第一个有结果的
     tags_to_try = [tag]
     tags_to_try.extend(character.get("alt_tags", []))
     items = []
+    matched_tag = ""
     for candidate_tag in tags_to_try:
         items = search(session_id, candidate_tag)
         if len(tags_to_try) > 1:
             print("  标签「%s」返回 %d 条" % (candidate_tag, len(items)))
         if len(items) > 0:
+            matched_tag = candidate_tag
             break
         time.sleep(REQUEST_INTERVAL_SECONDS)
-    candidates = pick(items, limit)
+    candidates = pick(items, limit, matched_tag, seen_ids)
+    for item in candidates:
+        seen_ids.add(item.get("id"))
     saved = []
     if dry_run:
         return saved, len(items), len(candidates)
@@ -241,12 +265,14 @@ def main():
     manifest = []
     total_saved = 0
     failed_characters = []
+    # 记录本次已经下载过的作品编号，避免同一张图出现在两个角色下
+    seen_ids = set()
     for character in characters:
         if args.only != "" and args.only not in character["id"]:
             continue
         print("搜索 %s（%s）…" % (character["name"], character["tag"]))
         try:
-            saved, result_count, acceptable_count = process_character(character, args.limit, session_id, args.dry_run, args.out)
+            saved, result_count, acceptable_count = process_character(character, args.limit, session_id, args.dry_run, args.out, seen_ids)
         except Exception as error:
             print("  失败：%s" % error)
             failed_characters.append(character["name"])
