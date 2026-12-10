@@ -157,6 +157,20 @@ public class PushServiceImpl implements PushService {
     }
 
     @Override
+    public List<PushCharacterVO> listEnabledCharacters() {
+        LambdaQueryWrapper<PushCharacter> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(PushCharacter::getEnabled, 1);
+        wrapper.orderByAsc(PushCharacter::getSort);
+        wrapper.orderByAsc(PushCharacter::getId);
+        List<PushCharacter> characters = pushCharacterMapper.selectList(wrapper);
+        List<PushCharacterVO> voList = new ArrayList<>();
+        for (PushCharacter character : characters) {
+            voList.add(toCharacterVO(character));
+        }
+        return voList;
+    }
+
+    @Override
     public Long addCharacter(PushCharacterRequest request) {
         checkCharacterRequest(request, true);
 

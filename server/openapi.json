@@ -586,6 +586,26 @@
           }
         }
       }
+    },
+    "/admin/push/characters/public": {
+      "get": {
+        "tags": [
+          "admin-push-character-controller"
+        ],
+        "operationId": "listPublic",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultListPushCharacterVO"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -39,6 +39,12 @@ public interface PushService {
     List<PushCharacterVO> listCharacters();
 
     /**
+     * 启用中的角色清单，按排序号从小到大。
+     * 给抓图任务取角色、手机页面展示用，所以只返回启用角色，且不要登录。
+     */
+    List<PushCharacterVO> listEnabledCharacters();
+
+    /**
      * 新增角色，返回角色 id
      */
     Long addCharacter(PushCharacterRequest request);

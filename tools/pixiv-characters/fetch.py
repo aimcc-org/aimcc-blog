@@ -30,6 +30,8 @@ MAX_IMAGE_BYTES = 15 * 1024 * 1024
 # 每次请求之间的间隔，避免触发风控
 REQUEST_INTERVAL_SECONDS = 2
 REQUEST_TIMEOUT_SECONDS = 30
+# 请求线上角色清单的超时：接口不可用时本次任务停止，不使用旧清单
+CHARACTERS_API_TIMEOUT_SECONDS = 20
 
 
 def build_headers(session_id):
@@ -239,28 +241,86 @@ def process_character(character, limit, session_id, dry_run, out_dir, seen_ids):
     return saved, len(items), len(candidates)
 
 
+def load_characters_from_api(url):
+    """请求线上角色清单，返回 [{"id","name","series","tag"}]。
+
+    返回 None 表示请求失败或接口响应格式不对；返回空列表表示没有启用角色。
+    """
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=CHARACTERS_API_TIMEOUT_SECONDS) as response:
+            body = response.read()
+    except Exception as error:
+        print("角色清单接口请求失败：%s" % error)
+        return None
+
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except Exception as error:
+        print("角色清单接口返回的不是 JSON：%s" % error)
+        return None
+
+    if not isinstance(data, dict):
+        print("角色清单接口返回格式不正确：顶层不是对象")
+        return None
+
+    if data.get("code") != 200:
+        print("角色清单接口返回异常：code=%s，message=%s" % (data.get("code"), data.get("message")))
+        return None
+
+    items = data.get("data")
+    if not isinstance(items, list):
+        print("角色清单接口没有返回 data 数组")
+        return None
+
+    characters = []
+    for item in items:
+        if not isinstance(item, dict):
+            print("  跳过格式不正确的角色记录：%s" % item)
+            continue
+        character = {}
+        # 线上字段叫 code（角色代号），脚本内部统一用 id，和图包里的目录名对得上
+        character["id"] = item.get("code", "")
+        character["name"] = item.get("name", "")
+        character["series"] = item.get("series", "")
+        character["tag"] = item.get("searchTag", "")
+        if character["id"] == "" or character["tag"] == "":
+            print("  跳过不合格的角色记录：%s" % item)
+            continue
+        characters.append(character)
+
+    print("从线上取到 %d 个启用角色" % len(characters))
+    return characters
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--characters", default="", help="角色清单文件，默认用脚本同目录下的 characters.json")
+    parser.add_argument("--characters-url", default=os.environ.get("CHARACTERS_URL", ""),
+                        help="线上启用角色清单接口；必须配置，不会读取本地角色文件")
     parser.add_argument("--out", default="out", help="输出目录")
     parser.add_argument("--limit", type=int, default=3, help="每个角色最多取几张")
     parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
     parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
     args = parser.parse_args()
 
+    if args.characters_url == "":
+        print("缺少环境变量 CHARACTERS_URL 或参数 --characters-url，无法取得角色清单")
+        return 2
+
+    print("角色清单来源：%s" % args.characters_url)
+    characters = load_characters_from_api(args.characters_url)
+    if characters is None:
+        print("线上角色清单获取失败，本次停止抓图")
+        return 1
+
+    if len(characters) == 0:
+        print("线上没有启用角色，本次跳过抓图")
+        return 0
+
     session_id = os.environ.get("PIXIV_PHPSESSID", "")
     if session_id == "":
         print("缺少环境变量 PIXIV_PHPSESSID，无法登录 pixiv")
         return 2
-
-    # 默认按脚本所在位置找清单，这样任务在哪个目录下启动都能找到
-    characters_path = args.characters
-    if characters_path == "":
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        characters_path = os.path.join(script_dir, "characters.json")
-
-    with open(characters_path, encoding="utf-8") as file:
-        characters = json.load(file)
 
     manifest = []
     total_saved = 0

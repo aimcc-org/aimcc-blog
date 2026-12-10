@@ -48,9 +48,12 @@ jobs:
           python-version: '3.13'
 
       # 登录凭证放在仓库 Secret 里，这里只把它交给当前这一步
+      # CHARACTERS_URL 是线上的角色清单接口（免登录），抓图前先问它要启用中的角色；
+      # 换域名或换机器时只改这一行。
       - name: Fetch from pixiv
         env:
           PIXIV_PHPSESSID: ${{ secrets.PIXIV_PHPSESSID }}
+          CHARACTERS_URL: http://47.99.174.185/api/admin/push/characters/public
         run: |
           set -e
           args=""
@@ -66,7 +69,7 @@ jobs:
       # tag 形如 chars-20261209-2；同一批重复跑会覆盖同一个 Release，不会越积越多。
       # 手动触发时按运行时刻归到最近的一批：09 点前算第 1 批，09~14 点算第 2 批，之后算第 3 批。
       - name: Compute release tag
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && hashFiles('characters.zip') != '' }}
         run: |
           set -e
           bj_hour=$(date -u -d '+8 hours' +%-H)
@@ -80,7 +83,7 @@ jobs:
 
       # 试跑不产出任何文件，直接结束
       - name: Create release
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && hashFiles('characters.zip') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}

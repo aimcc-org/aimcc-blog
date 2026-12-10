@@ -18,7 +18,8 @@ import java.util.List;
 /**
  * 角色图推送：角色管理接口（查、增、改；不提供删除，不想推送某个角色时把它停用）
  *
- * 路径同样在 /admin/push 下，由网关固定转发到 B 机的 admin，且都需要登录。
+ * 路径同样在 /admin/push 下，由网关固定转发到 B 机的 admin。
+ * 只有 /public 这个读接口免登录（抓图任务和手机页面要用），其余都要登录。
  */
 @RestController
 @RequestMapping("/admin/push/characters")
@@ -31,6 +32,16 @@ public class AdminPushCharacterController {
     @GetMapping
     public ApiResult<List<PushCharacterVO>> list() {
         return ApiResult.ok(pushService.listCharacters());
+    }
+
+    /**
+     * 启用中的角色清单，免登录。
+     * 抓图任务在 GitHub 的海外机器上跑，没法登录，靠这个接口拿角色；
+     * 手机页面以后展示角色也走这里。
+     */
+    @GetMapping("/public")
+    public ApiResult<List<PushCharacterVO>> listPublic() {
+        return ApiResult.ok(pushService.listEnabledCharacters());
     }
 
     /** 新增角色 */
