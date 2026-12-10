@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS push_batch (
     PRIMARY KEY (release_tag)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT '图包登记表';
 
--- 初始角色：code 和 search_tag 与 tools/pixiv-characters/characters.json 当前内容一致
+-- 初始角色清单直接由本迁移脚本写入
 INSERT INTO push_character (code, name, series, search_tag, sort) VALUES
     ('ellen_joe', '艾莲·乔', '绝区零', 'エレン・ジョー', 1),
     ('yukinoshita_yukino', '雪之下雪乃', '我的青春恋爱物语果然有问题', '雪ノ下雪乃', 2),
