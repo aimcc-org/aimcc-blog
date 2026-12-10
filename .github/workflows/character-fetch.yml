@@ -78,7 +78,7 @@ jobs:
           files: characters.zip
           fail_on_unmatched_files: true
 
-      # 候选图只保留 7 天，和你定的「候选池 7 天过期」保持一致
+      # 每次正式运行时删除 7 天以前的 chars-* Release，给 B 机保留 7 天取包窗口
       - name: Delete expired releases
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
         env:
