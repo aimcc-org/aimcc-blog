@@ -6,12 +6,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.net.URI;
@@ -26,15 +30,22 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * B 机图片 worker 按北京时间触发 GitHub Actions；实际抓图仍由 GitHub 海外 runner 执行。
+ * 配置了 GitHub token 的 admin 按北京时间触发 GitHub Actions；实际抓图仍由 GitHub 海外 runner 执行。
  * GitHub token 只从服务器环境配置读取。
  */
 @Slf4j
 @Component
 @EnableScheduling
-@ConditionalOnProperty(name = "push.import.enabled", havingValue = "true")
+@Conditional(PushFetchTriggerTask.GitHubTokenConfiguredCondition.class)
 @RequiredArgsConstructor
 public class PushFetchTriggerTask {
+
+    public static class GitHubTokenConfiguredCondition implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return StringUtils.hasText(context.getEnvironment().getProperty("push.fetch-trigger.github-token"));
+        }
+    }
 
     private static final String LOCK_KEY_PREFIX = "push:fetch:dispatch:";
     private static final Duration LOCK_TTL = Duration.ofHours(26);

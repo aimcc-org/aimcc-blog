@@ -199,8 +199,17 @@ jobs:
       #   旧容器就是「孤儿」，留着会占端口和内存）
       # - 顺序有依赖：gateway 依赖 public / admin 先起来，compose 会按 depends_on 排
       - name: Deploy backend
+        env:
+          PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
+          SERVER_IP: ${{ secrets.SERVER_IP }}
         run: |
-          ssh root@${{ secrets.SERVER_IP }} "cd /opt/blog-compose && docker compose pull migration eureka gateway public admin && docker compose up -d --remove-orphans eureka gateway public admin"
+          printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@"$SERVER_IP" '
+            IFS= read -r PUSH_FETCH_GITHUB_TOKEN || exit 1
+            export PUSH_FETCH_GITHUB_TOKEN
+            cd /opt/blog-compose
+            docker compose pull migration eureka gateway public admin
+            docker compose up -d --remove-orphans eureka gateway public admin
+          '
 
       # ============================================================
       # B 机（北京轻量）：public + admin 各一个副本
@@ -218,17 +227,8 @@ jobs:
           printf '%s' "${{ secrets.ACR_PASSWORD }}" | ssh root@${{ secrets.B_SERVER_IP }} "docker login crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com -u ${{ secrets.ACR_USERNAME }} --password-stdin"
 
       - name: Deploy worker
-        env:
-          PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
-          B_SERVER_IP: ${{ secrets.B_SERVER_IP }}
         run: |
-          printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@"$B_SERVER_IP" '
-            IFS= read -r PUSH_FETCH_GITHUB_TOKEN || exit 1
-            export PUSH_FETCH_GITHUB_TOKEN
-            cd /opt/blog-worker
-            docker compose pull public admin
-            docker compose up -d --remove-orphans public admin
-          '
+          ssh root@${{ secrets.B_SERVER_IP }} "cd /opt/blog-worker && docker compose pull public admin && docker compose up -d --remove-orphans public admin"
 
       # 部署后验一次真实健康：health 里含 db / redis 检查，
       # 能挡住「跨公网数据源配错」这类只在运行时才暴露的问题
