@@ -386,7 +386,6 @@ def main():
     parser.add_argument("--pushed-check-url", default=os.environ.get("PUSHED_CHECK_URL", ""),
                         help="批量查询历史推送编号的接口")
     parser.add_argument("--out", default="out", help="输出目录")
-    parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
     parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
     args = parser.parse_args()
 
@@ -409,13 +408,7 @@ def main():
         print("缺少环境变量 PIXIV_PHPSESSID，无法登录 pixiv")
         return 2
 
-    selected_characters = []
-    for character in characters:
-        if args.only == "" or args.only in character["id"]:
-            selected_characters.append(character)
-    if len(selected_characters) == 0:
-        print("没有角色匹配本次筛选条件，跳过抓图")
-        return 0
+    selected_characters = characters
 
     manifest = []
     total_saved = 0

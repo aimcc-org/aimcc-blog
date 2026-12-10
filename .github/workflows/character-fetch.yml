@@ -12,10 +12,6 @@ on:
         description: '试跑：只搜索不下载，用来验证登录凭证和角色标签'
         type: boolean
         default: false
-      only:
-        description: '只处理 id 含该关键字的角色，留空则全部处理'
-        type: string
-        default: ''
 
 # 创建和删除 Release 需要仓库写权限
 permissions:
@@ -53,9 +49,6 @@ jobs:
           args=""
           if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}" = "true" ]; then
             args="$args --dry-run"
-          fi
-          if [ -n "${{ inputs.only }}" ]; then
-            args="$args --only ${{ inputs.only }}"
           fi
           python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" $args
 
