@@ -73,8 +73,7 @@ services:
       # ---------- 角色图推送 ----------
       # 图片文件存在本机，所以取图任务只在本机打开；A 机的 admin 没有这一行，任务不会加载
       PUSH_IMPORT_ENABLED: "true"
-      # A、B 两台 admin 都尝试定时触发；共享 Redis 锁保证一个时间槽只发起一次
-      # token 由部署 workflow 从 GitHub Actions Secret 注入
+      # GitHub API 认证凭证，由部署 workflow 从 Actions Secret 注入
       PUSH_FETCH_GITHUB_TOKEN: "${PUSH_FETCH_GITHUB_TOKEN:-}"
       # 图片根目录：容器里和宿主机上是同一个路径，程序按它拼图片路径
       IMAGE_DIR: "/data/images"

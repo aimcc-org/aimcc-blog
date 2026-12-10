@@ -1,11 +1,7 @@
 name: Fetch character images
 
-# 目标是每天由 B 机后端按北京时间触发 GitHub Actions，GitHub 海外 runner 负责抓 pixiv：
-#   北京时间 06:30 抓 → 08:30 通勤路上看
-#   北京时间 10:30 抓 → 12:00 午饭后看
-#   北京时间 17:30 抓 → 19:30 下班路上看
-# 定时由 B 机后端按北京时间触发；workflow_dispatch 保留供手动运行。
-# 国内服务器连不上 pixiv，所以抓图仍放在 GitHub。
+# 本 workflow 由后端 workflow_dispatch 或 GitHub Actions 手动运行触发。
+# 抓图在 GitHub 海外 runner 执行；国内服务器不运行 Pixiv 抓图脚本。
 # 只产出 Release（tag 以 chars- 开头），不往 main 提交任何文件，
 # 因此不会触发 deploy.yml 的构建部署。
 
@@ -25,7 +21,7 @@ on:
 permissions:
   contents: write
 
-# 同一时刻只允许一个抓图任务，避免手动触发和定时触发撞车
+# 同一时刻只允许一个抓图任务，避免手动触发和后端定时触发撞车
 concurrency:
   group: character-fetch
   cancel-in-progress: false

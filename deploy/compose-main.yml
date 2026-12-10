@@ -148,8 +148,7 @@ services:
       REDIS_PASSWORD: root1234
       # 注册中心地址（容器内网络）
       EUREKA_URL: "http://eureka:8761/eureka"
-      # A、B 两台 admin 都尝试定时触发；共享 Redis 锁保证一个时间槽只发起一次
-      # token 由部署 workflow 从 GitHub Actions Secret 注入
+      # GitHub API 认证凭证，由部署 workflow 从 Actions Secret 注入
       PUSH_FETCH_GITHUB_TOKEN: "${PUSH_FETCH_GITHUB_TOKEN:-}"
       # 生产环境关闭接口文档，避免暴露 admin 的写接口
       SPRINGDOC_ENABLED: "false"
