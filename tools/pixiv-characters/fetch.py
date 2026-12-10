@@ -32,6 +32,7 @@ REQUEST_INTERVAL_SECONDS = 2
 REQUEST_TIMEOUT_SECONDS = 30
 # 请求线上角色清单的超时：接口不可用时本次任务停止，不使用旧清单
 CHARACTERS_API_TIMEOUT_SECONDS = 20
+PUSHED_CHECK_TIMEOUT_SECONDS = 20
 
 
 def build_headers(session_id):
@@ -173,8 +174,21 @@ def tag_names(item):
     return names
 
 
-def process_character(character, session_id, dry_run, out_dir, seen_ids):
-    """处理一个角色：搜索 → 筛选 →（非试跑时）下载。返回 (保存的条目列表, 接口返回条数, 过滤后合格张数)。"""
+def normalize_pixiv_id(value):
+    """返回 Pixiv 编号的十进制字符串；无效编号返回 None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value)
+    if not text.isascii() or not text.isdecimal():
+        return None
+    pixiv_id = int(text)
+    if pixiv_id <= 0:
+        return None
+    return str(pixiv_id)
+
+
+def search_character_candidates(character, session_id, seen_ids):
+    """只搜索并筛选一个角色，不下载；跨角色的编号只归给先搜索到的角色。"""
     tag = character["tag"]
     # 主标签搜不到时，依次试备用标签，用第一个有结果的
     tags_to_try = [tag]
@@ -190,11 +204,33 @@ def process_character(character, session_id, dry_run, out_dir, seen_ids):
             break
         time.sleep(REQUEST_INTERVAL_SECONDS)
     candidates = pick(items, matched_tag, seen_ids)
+    valid_candidates = []
+    role_seen_ids = set()
     for item in candidates:
+        pixiv_id = normalize_pixiv_id(item.get("id"))
+        if pixiv_id is None:
+            print("  跳过编号无效的作品：%s" % item.get("id"))
+            continue
+        if pixiv_id in role_seen_ids:
+            continue
+        role_seen_ids.add(pixiv_id)
+        valid_candidates.append(item)
         seen_ids.add(item.get("id"))
+
+    return {
+        "character": character,
+        "items": valid_candidates,
+        "result_count": len(items),
+        "acceptable_count": len(valid_candidates),
+    }
+
+
+def download_candidates(character, candidates, session_id, out_dir):
+    """下载已通过历史去重的作品，返回 (manifest 条目, 下载失败数)。"""
     saved = []
-    if dry_run:
-        return saved, len(items), len(candidates)
+    failed_count = 0
+    if len(candidates) == 0:
+        return saved, failed_count
 
     os.makedirs(os.path.join(out_dir, character["id"]), exist_ok=True)
     for item in candidates:
@@ -204,6 +240,7 @@ def process_character(character, session_id, dry_run, out_dir, seen_ids):
         base_url = original_base_url(item)
         if base_url == "":
             print("  下载失败 作品 %s：从缩略图地址推不出原图地址（%s）" % (item.get("id"), item.get("url", "")))
+            failed_count += 1
             continue
         content = None
         extension = ""
@@ -212,14 +249,21 @@ def process_character(character, session_id, dry_run, out_dir, seen_ids):
             content, extension, failure_note = download_original(base_url, build_headers(session_id))
         except Exception as error:
             print("  下载失败 作品 %s：%s" % (item.get("id"), error))
+            failed_count += 1
             continue
         if content is None:
             print("  下载失败 作品 %s：%s（%s）" % (item.get("id"), failure_note, base_url))
+            failed_count += 1
             continue
         file_name = str(item["id"]) + "." + extension
         file_path = os.path.join(out_dir, character["id"], file_name)
-        with open(file_path, "wb") as file:
-            file.write(content)
+        try:
+            with open(file_path, "wb") as file:
+                file.write(content)
+        except OSError as error:
+            print("  保存失败 作品 %s：%s" % (item.get("id"), error))
+            failed_count += 1
+            continue
 
         entry = {}
         entry["file"] = character["id"] + "/" + file_name
@@ -233,7 +277,7 @@ def process_character(character, session_id, dry_run, out_dir, seen_ids):
         entry["tags"] = tag_names(item)
         saved.append(entry)
         print("  已保存 #%s %s（%s，%.1f MB）" % (item["id"], entry["title"][:30], entry["author"], len(content) / 1024 / 1024))
-    return saved, len(items), len(candidates)
+    return saved, failed_count
 
 
 def load_characters_from_api(url):
@@ -288,10 +332,59 @@ def load_characters_from_api(url):
     return characters
 
 
+def load_unpushed_ids_from_api(url, pixiv_ids):
+    """请求服务器批量查询历史记录，返回 (未推送编号集合, checked 数, pushed 数)。"""
+    if url == "":
+        raise RuntimeError("缺少环境变量 PUSHED_CHECK_URL")
+
+    body = json.dumps({"pixivIds": pixiv_ids}).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=PUSHED_CHECK_TIMEOUT_SECONDS) as response:
+            response_body = response.read()
+    except Exception as error:
+        raise RuntimeError("历史记录接口请求失败：%s" % error) from error
+
+    try:
+        data = json.loads(response_body.decode("utf-8"))
+    except Exception as error:
+        raise RuntimeError("历史记录接口返回的不是 JSON：%s" % error) from error
+
+    if not isinstance(data, dict) or data.get("code") != 200:
+        raise RuntimeError("历史记录接口响应异常：%s" % str(data)[:400])
+    result = data.get("data")
+    if not isinstance(result, dict):
+        raise RuntimeError("历史记录接口没有返回 data 对象")
+
+    unpushed = result.get("unpushed")
+    checked = result.get("checked")
+    pushed = result.get("pushed")
+    if not isinstance(unpushed, list) or not isinstance(checked, int) or not isinstance(pushed, int):
+        raise RuntimeError("历史记录接口返回字段格式不正确")
+
+    unpushed_ids = set()
+    for value in unpushed:
+        pixiv_id = normalize_pixiv_id(value)
+        if pixiv_id is None:
+            raise RuntimeError("历史记录接口返回了无效的作品编号")
+        unpushed_ids.add(pixiv_id)
+
+    if checked != len(pixiv_ids) or pushed < 0 or checked - pushed != len(unpushed_ids):
+        raise RuntimeError("历史记录接口计数与编号列表不一致")
+    return unpushed_ids, checked, pushed
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--characters-url", default=os.environ.get("CHARACTERS_URL", ""),
                         help="线上启用角色清单接口；必须配置，不会读取本地角色文件")
+    parser.add_argument("--pushed-check-url", default=os.environ.get("PUSHED_CHECK_URL", ""),
+                        help="批量查询历史推送编号的接口")
     parser.add_argument("--out", default="out", help="输出目录")
     parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
     parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
@@ -316,36 +409,123 @@ def main():
         print("缺少环境变量 PIXIV_PHPSESSID，无法登录 pixiv")
         return 2
 
+    selected_characters = []
+    for character in characters:
+        if args.only == "" or args.only in character["id"]:
+            selected_characters.append(character)
+    if len(selected_characters) == 0:
+        print("没有角色匹配本次筛选条件，跳过抓图")
+        return 0
+
     manifest = []
     total_saved = 0
+    total_download_failures = 0
+    total_selected = 0
+    total_already_pushed = 0
     failed_characters = []
-    # 记录本次已经下载过的作品编号，避免同一张图出现在两个角色下
+    successful_searches = 0
+    search_results = []
+    # 搜索阶段记录作品归属，避免同一张图同时出现在两个角色下。
     seen_ids = set()
-    for character in characters:
-        if args.only != "" and args.only not in character["id"]:
-            continue
+    for character in selected_characters:
         print("搜索 %s（%s）…" % (character["name"], character["tag"]))
         try:
-            saved, result_count, acceptable_count = process_character(character, session_id, args.dry_run, args.out, seen_ids)
+            result = search_character_candidates(character, session_id, seen_ids)
         except Exception as error:
             print("  失败：%s" % error)
             failed_characters.append(character["name"])
             continue
+        search_results.append(result)
+        successful_searches += 1
+        time.sleep(REQUEST_INTERVAL_SECONDS)
+
+    # 只把通过 Pixiv 内容筛选和跨角色去重的编号发给后端。
+    pixiv_ids = []
+    pixiv_id_set = set()
+    for result in search_results:
+        for item in result["items"]:
+            pixiv_id = normalize_pixiv_id(item.get("id"))
+            if pixiv_id is not None and pixiv_id not in pixiv_id_set:
+                pixiv_ids.append(pixiv_id)
+                pixiv_id_set.add(pixiv_id)
+
+    history_check_ok = False
+    unpushed_ids = set(pixiv_ids)
+    try:
+        unpushed_ids, checked, pushed = load_unpushed_ids_from_api(args.pushed_check_url, pixiv_ids)
+        history_check_ok = True
+        print("历史记录查询：检查 %d 张，已推过 %d 张，未推过 %d 张" %
+              (checked, pushed, len(unpushed_ids)))
+    except Exception as error:
+        print("[WARN] 历史记录查询失败，降级为不去重；本次可能重新下载旧图：%s" % error)
+
+    for result in search_results:
+        character = result["character"]
+        candidates = result["items"]
+        new_candidates = []
+        already_pushed_count = 0
+        for item in candidates:
+            pixiv_id = normalize_pixiv_id(item.get("id"))
+            if not history_check_ok or pixiv_id in unpushed_ids:
+                new_candidates.append(item)
+            else:
+                already_pushed_count += 1
+
+        total_already_pushed += already_pushed_count
+        total_selected += len(new_candidates)
+        print("  接口返回 %d 条，过滤后合格 %d 张" %
+              (result["result_count"], result["acceptable_count"]))
+        print("  其中已推过 %d 张，本次取用 %d 张" %
+              (already_pushed_count, len(new_candidates)))
+
+        if args.dry_run:
+            continue
+        if len(new_candidates) == 0:
+            continue
+
+        try:
+            saved, failed_count = download_candidates(
+                character, new_candidates, session_id, args.out)
+        except Exception as error:
+            print("  保存角色图片失败：%s" % error)
+            total_download_failures += len(new_candidates)
+            continue
         manifest.extend(saved)
         total_saved += len(saved)
-        print("  接口返回 %d 条，过滤后合格 %d 张，本次取用 %d 张" % (result_count, acceptable_count, len(saved)))
-        time.sleep(REQUEST_INTERVAL_SECONDS)
+        total_download_failures += failed_count
 
     print("")
     print("==== 汇总 ====")
-    print("角色数 %d，保存图片 %d 张，失败角色 %d 个" % (len(characters), total_saved, len(failed_characters)))
+    print("角色数 %d，搜索成功 %d 个，搜索失败 %d 个" %
+          (len(selected_characters), successful_searches, len(failed_characters)))
+    print("已推过 %d 张，本次取用 %d 张，保存图片 %d 张，下载失败 %d 张" %
+          (total_already_pushed, total_selected, total_saved, total_download_failures))
     for name in failed_characters:
         print("  失败：" + name)
 
     if args.dry_run:
+        if not history_check_ok:
+            print("试跑未能查询历史记录，返回失败以便发现接口问题")
+            return 1
+        if len(failed_characters) > 0:
+            print("试跑存在搜索失败角色，请检查日志")
+            return 1
+        print("试跑完成，没有下载或生成文件")
+        return 0
+    if successful_searches == 0:
+        print("所有角色搜索都失败，本次不打包")
+        return 1
+    if total_selected == 0:
+        if len(failed_characters) > 0:
+            print("没有新图可打包，且有角色搜索失败，本次返回失败")
+            return 1
+        if not history_check_ok:
+            print("历史查询失败且没有作品可下载，无法确认本次结果，本次返回失败")
+            return 1
+        print("本次没有新图，不产出图包")
         return 0
     if total_saved == 0:
-        print("一张图都没抓到，不打包，让任务以失败告终")
+        print("找到新图但没有成功下载，不打包，让任务以失败告终")
         return 1
 
     manifest_path = os.path.join(args.out, "manifest.json")
