@@ -37,7 +37,6 @@ push:
     repo: aimcc-org/aimcc-blog
     candidate-ttl-days: 7
   fetch-trigger:
-    enabled: ${PUSH_FETCH_TRIGGER_ENABLED:false}
     cron: ${PUSH_FETCH_TRIGGER_CRON:0 30 6,10,17 * * *}
     github-token: ${PUSH_FETCH_GITHUB_TOKEN:}
     repo: ${PUSH_FETCH_GITHUB_REPO:aimcc-org/aimcc-blog}

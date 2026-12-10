@@ -4,15 +4,12 @@ name: Fetch character images
 #   北京时间 06:30 抓 → 08:30 通勤路上看
 #   北京时间 10:30 抓 → 12:00 午饭后看
 #   北京时间 17:30 抓 → 19:30 下班路上看
-# 迁移过渡期保留 schedule；正式切换后删掉 schedule，workflow_dispatch 继续供手动运行。
+# 定时由 B 机后端按北京时间触发；workflow_dispatch 保留供手动运行。
 # 国内服务器连不上 pixiv，所以抓图仍放在 GitHub。
 # 只产出 Release（tag 以 chars- 开头），不往 main 提交任何文件，
 # 因此不会触发 deploy.yml 的构建部署。
 
 on:
-  # 迁移过渡期保留原定时，待 B 机配置好 dispatch token 后再移除，避免自动抓图中断。
-  schedule:
-    - cron: '30 2,9,22 * * *'
   workflow_dispatch:
     inputs:
       dry_run:

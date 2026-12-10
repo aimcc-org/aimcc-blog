@@ -26,14 +26,13 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * B 机按北京时间触发 GitHub Actions；实际抓图仍由 GitHub 海外 runner 执行。
- *
- * PUSH_FETCH_TRIGGER_ENABLED 只在确认切换后由 B 机环境变量打开。
+ * B 机图片 worker 按北京时间触发 GitHub Actions；实际抓图仍由 GitHub 海外 runner 执行。
+ * GitHub token 只从服务器环境配置读取。
  */
 @Slf4j
 @Component
 @EnableScheduling
-@ConditionalOnProperty(name = "push.fetch-trigger.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "push.import.enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class PushFetchTriggerTask {
 
@@ -58,7 +57,7 @@ public class PushFetchTriggerTask {
     public void trigger() {
         String githubToken = properties.getGithubToken();
         if (githubToken == null || githubToken.isBlank()) {
-            log.error("抓图触发任务已启用，但未配置 PUSH_FETCH_GITHUB_TOKEN");
+            log.warn("未配置 PUSH_FETCH_GITHUB_TOKEN，跳过本次 GitHub 抓图触发");
             return;
         }
 
