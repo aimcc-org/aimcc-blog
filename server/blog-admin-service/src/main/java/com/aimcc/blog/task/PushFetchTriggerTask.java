@@ -30,7 +30,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 配置了 GitHub token 的 admin 按北京时间触发 GitHub Actions；实际抓图仍由 GitHub 海外 runner 执行。
+ * 配置了 GitHub token 的 A、B 两台 admin 按北京时间尝试触发 GitHub Actions；
+ * 共享 Redis 锁保证同一个时间槽最多只有一台发起请求。实际抓图仍由 GitHub 海外 runner 执行。
  * GitHub token 只从服务器环境配置读取。
  */
 @Slf4j
