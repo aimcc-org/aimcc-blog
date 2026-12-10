@@ -203,7 +203,7 @@ jobs:
           PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
         run: |
           printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@${{ secrets.SERVER_IP }} '
-            IFS= read -r PUSH_FETCH_GITHUB_TOKEN || exit 1
+            IFS= read -r PUSH_FETCH_GITHUB_TOKEN
             export PUSH_FETCH_GITHUB_TOKEN
             cd /opt/blog-compose
             docker compose pull migration eureka gateway public admin
@@ -228,10 +228,9 @@ jobs:
       - name: Deploy worker
         env:
           PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
-          B_SERVER_IP: ${{ secrets.B_SERVER_IP }}
         run: |
-          printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@"$B_SERVER_IP" '
-            IFS= read -r PUSH_FETCH_GITHUB_TOKEN || exit 1
+          printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@${{ secrets.B_SERVER_IP }} '
+            IFS= read -r PUSH_FETCH_GITHUB_TOKEN
             export PUSH_FETCH_GITHUB_TOKEN
             cd /opt/blog-worker
             docker compose pull public admin
