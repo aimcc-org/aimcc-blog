@@ -96,8 +96,8 @@ def is_acceptable(item):
     return True
 
 
-def pick(items, limit, tag, seen_ids):
-    """从一页结果里选出要下载的作品。
+def pick(items, tag, seen_ids):
+    """从一页结果里选出所有要下载的作品。
 
     接口默认按“最新”排序，最新作品里有不少是多人合集或只是顺带画到这个角色。
     这里优先选「角色标签排在第一位」的作品，也就是这张图主要画的就是这个角色；
@@ -123,12 +123,7 @@ def pick(items, limit, tag, seen_ids):
     ordered = []
     ordered.extend(main_subject)
     ordered.extend(others)
-    picked = []
-    for item in ordered:
-        if len(picked) >= limit:
-            break
-        picked.append(item)
-    return picked
+    return ordered
 
 
 def original_base_url(item):
@@ -178,7 +173,7 @@ def tag_names(item):
     return names
 
 
-def process_character(character, limit, session_id, dry_run, out_dir, seen_ids):
+def process_character(character, session_id, dry_run, out_dir, seen_ids):
     """处理一个角色：搜索 → 筛选 →（非试跑时）下载。返回 (保存的条目列表, 接口返回条数, 过滤后合格张数)。"""
     tag = character["tag"]
     # 主标签搜不到时，依次试备用标签，用第一个有结果的
@@ -194,7 +189,7 @@ def process_character(character, limit, session_id, dry_run, out_dir, seen_ids):
             matched_tag = candidate_tag
             break
         time.sleep(REQUEST_INTERVAL_SECONDS)
-    candidates = pick(items, limit, matched_tag, seen_ids)
+    candidates = pick(items, matched_tag, seen_ids)
     for item in candidates:
         seen_ids.add(item.get("id"))
     saved = []
@@ -298,7 +293,6 @@ def main():
     parser.add_argument("--characters-url", default=os.environ.get("CHARACTERS_URL", ""),
                         help="线上启用角色清单接口；必须配置，不会读取本地角色文件")
     parser.add_argument("--out", default="out", help="输出目录")
-    parser.add_argument("--limit", type=int, default=3, help="每个角色最多取几张")
     parser.add_argument("--only", default="", help="只处理 id 包含该关键字的角色，用于试跑")
     parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
     args = parser.parse_args()
@@ -332,7 +326,7 @@ def main():
             continue
         print("搜索 %s（%s）…" % (character["name"], character["tag"]))
         try:
-            saved, result_count, acceptable_count = process_character(character, args.limit, session_id, args.dry_run, args.out, seen_ids)
+            saved, result_count, acceptable_count = process_character(character, session_id, args.dry_run, args.out, seen_ids)
         except Exception as error:
             print("  失败：%s" % error)
             failed_characters.append(character["name"])
