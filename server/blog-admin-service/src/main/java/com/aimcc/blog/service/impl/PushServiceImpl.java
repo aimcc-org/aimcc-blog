@@ -7,6 +7,8 @@ import com.aimcc.blog.dto.PushCandidateVO;
 import com.aimcc.blog.dto.PushCharacterRequest;
 import com.aimcc.blog.dto.PushCharacterVO;
 import com.aimcc.blog.dto.PushCollectionVO;
+import com.aimcc.blog.dto.PushedCheckRequest;
+import com.aimcc.blog.dto.PushedCheckVO;
 import com.aimcc.blog.entity.PushCandidate;
 import com.aimcc.blog.entity.PushCharacter;
 import com.aimcc.blog.entity.PushCollection;
@@ -31,8 +33,11 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -53,6 +58,14 @@ public class PushServiceImpl implements PushService {
     private static final Pattern CODE_PATTERN = Pattern.compile("^[a-z0-9_]{1,50}$");
 
     private static final int MAX_NOTE_LENGTH = 500;
+
+    /** 每次请求允许检查的最大编号数，限制免登录接口的查询规模 */
+    private static final int MAX_PIXIV_IDS_PER_REQUEST = 2000;
+
+    /** 单条 SQL 的 IN 查询最多包含的编号数 */
+    private static final int PIXIV_QUERY_BATCH_SIZE = 2000;
+
+    private static final Pattern PIXIV_ID_PATTERN = Pattern.compile("^[0-9]+$");
 
     /** 日期按北京时间算，容器里的系统时间是 UTC */
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
@@ -86,6 +99,67 @@ public class PushServiceImpl implements PushService {
             voList.add(toCandidateVO(candidate, character));
         }
         return voList;
+    }
+
+    @Override
+    public PushedCheckVO checkPushed(PushedCheckRequest request) {
+        PushedCheckVO result = new PushedCheckVO();
+        result.setChecked(0);
+        result.setPushed(0);
+        result.setUnpushed(new ArrayList<>());
+
+        if (request == null || request.getPixivIds() == null || request.getPixivIds().isEmpty()) {
+            return result;
+        }
+        if (request.getPixivIds().size() > MAX_PIXIV_IDS_PER_REQUEST) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "pixivIds 单次最多 " + MAX_PIXIV_IDS_PER_REQUEST + " 个");
+        }
+
+        // 使用 LinkedHashMap 去重并保留原始顺序；数据库查询按 BIGINT 编号进行。
+        Map<Long, String> uniquePixivIds = new LinkedHashMap<>();
+        for (String pixivIdText : request.getPixivIds()) {
+            if (pixivIdText == null || !PIXIV_ID_PATTERN.matcher(pixivIdText).matches()) {
+                continue;
+            }
+            try {
+                long pixivId = Long.parseLong(pixivIdText);
+                if (pixivId > 0) {
+                    uniquePixivIds.putIfAbsent(pixivId, String.valueOf(pixivId));
+                }
+            } catch (NumberFormatException ignored) {
+                // 超出 BIGINT 范围的数字也视为无效编号，跳过。
+            }
+        }
+
+        if (uniquePixivIds.isEmpty()) {
+            return result;
+        }
+
+        List<Long> allPixivIds = new ArrayList<>(uniquePixivIds.keySet());
+        Set<Long> pushedIds = new HashSet<>();
+        for (int start = 0; start < allPixivIds.size(); start += PIXIV_QUERY_BATCH_SIZE) {
+            int end = Math.min(start + PIXIV_QUERY_BATCH_SIZE, allPixivIds.size());
+            List<Long> batchIds = allPixivIds.subList(start, end);
+
+            LambdaQueryWrapper<PushCandidate> wrapper = new LambdaQueryWrapper<>();
+            wrapper.select(PushCandidate::getPixivId);
+            wrapper.in(PushCandidate::getPixivId, batchIds);
+            List<PushCandidate> existingCandidates = pushCandidateMapper.selectList(wrapper);
+            for (PushCandidate candidate : existingCandidates) {
+                pushedIds.add(candidate.getPixivId());
+            }
+        }
+
+        List<String> unpushedIds = new ArrayList<>();
+        for (Map.Entry<Long, String> entry : uniquePixivIds.entrySet()) {
+            if (!pushedIds.contains(entry.getKey())) {
+                unpushedIds.add(entry.getValue());
+            }
+        }
+        result.setChecked(uniquePixivIds.size());
+        result.setPushed(pushedIds.size());
+        result.setUnpushed(unpushedIds);
+        return result;
     }
 
     @Override

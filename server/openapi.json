@@ -587,6 +587,36 @@
         }
       }
     },
+    "/admin/push/pushed/check": {
+      "post": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "checkPushed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushedCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultPushedCheckVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/push/characters/public": {
       "get": {
         "tags": [
@@ -1295,6 +1325,51 @@
           "pushDate": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "PushedCheckRequest": {
+        "type": "object",
+        "properties": {
+          "pixivIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ApiResultPushedCheckVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PushedCheckVO"
+          }
+        }
+      },
+      "PushedCheckVO": {
+        "type": "object",
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pushed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unpushed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }

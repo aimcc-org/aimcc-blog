@@ -4,6 +4,8 @@ import com.aimcc.blog.common.ApiResult;
 import com.aimcc.blog.dto.PushCandidateVO;
 import com.aimcc.blog.dto.PushCollectRequest;
 import com.aimcc.blog.dto.PushCollectionVO;
+import com.aimcc.blog.dto.PushedCheckRequest;
+import com.aimcc.blog.dto.PushedCheckVO;
 import com.aimcc.blog.service.PushService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +40,12 @@ public class AdminPushController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ApiResult.ok(pushService.listCandidates(date));
+    }
+
+    /** 批量查询哪些 Pixiv 作品已推送过；供 GitHub 抓图任务过滤历史作品 */
+    @PostMapping("/pushed/check")
+    public ApiResult<PushedCheckVO> checkPushed(@RequestBody(required = false) PushedCheckRequest request) {
+        return ApiResult.ok(pushService.checkPushed(request));
     }
 
     /** 收藏一张候选图 */
