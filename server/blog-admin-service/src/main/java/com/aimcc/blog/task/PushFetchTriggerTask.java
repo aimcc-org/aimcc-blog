@@ -139,7 +139,6 @@ public class PushFetchTriggerTask {
         body.put("ref", properties.getRef());
         ObjectNode inputs = body.putObject("inputs");
         inputs.put("dry_run", false);
-        inputs.put("only", "");
         body.put("return_run_details", true);
 
         String repository = properties.getRepo().trim();
