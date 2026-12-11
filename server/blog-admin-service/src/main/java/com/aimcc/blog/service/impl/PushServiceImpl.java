@@ -183,7 +183,6 @@ public class PushServiceImpl implements PushService {
 
         // 第二步：写收藏记录，并把候选图标记为已收藏。两步在同一个事务里，要么都成功要么都不写
         PushCollection collection = new PushCollection();
-        collection.setCandidateId(candidate.getId());
         collection.setCharacterId(candidate.getCharacterId());
         collection.setPixivId(candidate.getPixivId());
         collection.setTitle(candidate.getTitle());

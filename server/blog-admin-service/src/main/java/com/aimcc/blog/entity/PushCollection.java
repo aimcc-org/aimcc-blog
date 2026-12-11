@@ -18,9 +18,6 @@ public class PushCollection {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    /** 候选图 id（逻辑关联 push_candidate.id） */
-    private Long candidateId;
-
     /** 角色 id（逻辑关联 push_character.id） */
     private Long characterId;
 
