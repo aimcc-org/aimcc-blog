@@ -317,6 +317,78 @@
         }
       }
     },
+    "/admin/push/pushed/check": {
+      "post": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "checkPushed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushedCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultPushedCheckVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/push/collections/upload": {
+      "post": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "characterId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "files",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultListPushCollectionVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/push/characters": {
       "get": {
         "tags": [
@@ -556,6 +628,26 @@
         }
       }
     },
+    "/admin/push/characters/public": {
+      "get": {
+        "tags": [
+          "admin-push-character-controller"
+        ],
+        "operationId": "listPublic",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultListPushCharacterVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/push/candidates": {
       "get": {
         "tags": [
@@ -587,49 +679,30 @@
         }
       }
     },
-    "/admin/push/pushed/check": {
-      "post": {
+    "/admin/push/collections/{id}": {
+      "delete": {
         "tags": [
           "admin-push-controller"
         ],
-        "operationId": "checkPushed",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PushedCheckRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResultPushedCheckVO"
-                }
-              }
+        "operationId": "deleteCollection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           }
-        }
-      }
-    },
-    "/admin/push/characters/public": {
-      "get": {
-        "tags": [
-          "admin-push-character-controller"
         ],
-        "operationId": "listPublic",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResultListPushCharacterVO"
+                  "$ref": "#/components/schemas/ApiResultVoid"
                 }
               }
             }
@@ -1369,6 +1442,24 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "ApiResultListPushCollectionVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushCollectionVO"
             }
           }
         }

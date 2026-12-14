@@ -10,6 +10,7 @@ import com.aimcc.blog.service.PushService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -68,5 +70,23 @@ public class AdminPushController {
             size = 100;
         }
         return ApiResult.ok(pushService.listCollections(characterId, page, size));
+    }
+
+    /**
+     * 上传自己的图片进收藏表；一次 1~10 张，单张不超过 10MB。
+     * 返回新写入的记录（含可访问的 imageUrl），顺序和上传顺序一致。
+     */
+    @PostMapping("/collections/upload")
+    public ApiResult<List<PushCollectionVO>> upload(
+            @RequestParam Long characterId,
+            @RequestParam("files") List<MultipartFile> files) {
+        return ApiResult.ok(pushService.uploadCollections(characterId, files));
+    }
+
+    /** 删除一条收藏：记录和图片文件一起删 */
+    @DeleteMapping("/collections/{id}")
+    public ApiResult<Void> deleteCollection(@PathVariable Long id) {
+        pushService.deleteCollection(id);
+        return ApiResult.ok();
     }
 }

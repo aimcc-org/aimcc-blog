@@ -20,37 +20,56 @@ import com.aimcc.blog.service.PushService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
  * 角色图推送的业务实现。
  *
- * 注意：收藏要移动 B 机上的图片文件，所以这些接口的请求由网关固定转发到 B 机的 admin。
+ * 注意：收藏、上传、删除都要动 B 机上的图片文件，所以这些接口的请求由网关固定转发到 B 机的 admin。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PushServiceImpl implements PushService {
 
     /** 收藏图在图片根目录下的子目录 */
     private static final String COLLECTION_DIR = "collection";
+
+    /** 一次上传最多几张：手机端一次拍/选太多容易超时，10 张够用 */
+    private static final int MAX_UPLOAD_FILES = 10;
+
+    /** 上传允许的扩展名；真实格式还要再看文件头 */
+    private static final Set<String> ALLOWED_UPLOAD_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "gif");
+
+    /** 上传图的文件名前缀时间部分：20261214153012 */
+    private static final DateTimeFormatter UPLOAD_NAME_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    /** 标题列是 varchar(255)，超长直接截断 */
+    private static final int MAX_TITLE_LENGTH = 255;
 
     private static final String PIXIV_WORK_URL = "https://www.pixiv.net/artworks/";
 
@@ -220,6 +239,190 @@ public class PushServiceImpl implements PushService {
     }
 
     @Override
+    @Transactional
+    public List<PushCollectionVO> uploadCollections(Long characterId, List<MultipartFile> files) {
+        if (characterId == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请先选择角色");
+        }
+        PushCharacter character = pushCharacterMapper.selectById(characterId);
+        if (character == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "角色不存在");
+        }
+        if (files == null || files.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请选择要上传的图片");
+        }
+        if (files.size() > MAX_UPLOAD_FILES) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "一次最多上传 " + MAX_UPLOAD_FILES + " 张");
+        }
+
+        Path imageDir = Path.of(pushImportProperties.getImageDir()).resolve(COLLECTION_DIR);
+        // 已经落盘的文件：任何一步失败都要删掉，避免留下没有记录的孤儿文件
+        List<Path> writtenFiles = new ArrayList<>();
+        try {
+            List<PushCollection> pending = new ArrayList<>();
+            for (MultipartFile file : files) {
+                pending.add(saveUploadFile(file, imageDir, characterId, writtenFiles));
+            }
+
+            List<PushCollectionVO> voList = new ArrayList<>();
+            for (PushCollection collection : pending) {
+                pushCollectionMapper.insert(collection);
+                voList.add(toCollectionVO(collection, character));
+            }
+            return voList;
+        } catch (RuntimeException e) {
+            deleteQuietly(writtenFiles);
+            throw e;
+        }
+    }
+
+    @Override
+    @Transactional
+    public void deleteCollection(Long id) {
+        PushCollection collection = pushCollectionMapper.selectById(id);
+        if (collection == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "收藏记录不存在");
+        }
+        pushCollectionMapper.deleteById(id);
+        // 先删记录再删文件：文件删失败只是留下一个孤儿文件，记录还在的话反而更糟
+        Path file = Path.of(pushImportProperties.getImageDir()).resolve(collection.getImagePath());
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.warn("收藏记录已删除，但图片文件删不掉: {}", file, e);
+        }
+    }
+
+    /**
+     * 校验并落盘一张上传的图片，返回还没入库的收藏记录
+     */
+    private PushCollection saveUploadFile(MultipartFile file, Path imageDir, Long characterId, List<Path> writtenFiles) {
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "有图片是空文件");
+        }
+
+        String originalName = originalNameOf(file);
+        String declaredExt = extensionOf(originalName).toLowerCase(Locale.ROOT);
+        if (!ALLOWED_UPLOAD_EXTENSIONS.contains(declaredExt)) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "「" + originalName + "」格式不支持，只能传 jpg、jpeg、png、webp、gif");
+        }
+
+        // 扩展名可以随便改，所以按文件头判断真实类型，两者对不上就拒绝
+        String actualExt = detectImageExtension(file);
+        if (actualExt == null) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "「" + originalName + "」不是有效的图片文件");
+        }
+        if (!actualExt.equals(normalizeExt(declaredExt))) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "「" + originalName + "」扩展名和真实格式不一致");
+        }
+
+        // 文件名不带来源标记：和 pixiv 收藏的图放同一个目录、用同一种「编号.扩展名」的写法
+        String fileName = LocalDateTime.now(ZONE).format(UPLOAD_NAME_TIME) + "-"
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 8) + "." + actualExt;
+        Path target = imageDir.resolve(fileName);
+        try {
+            Files.createDirectories(imageDir);
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "图片保存失败，上传没有完成");
+        }
+        writtenFiles.add(target);
+
+        PushCollection collection = new PushCollection();
+        collection.setCharacterId(characterId);
+        collection.setPixivId(null);
+        collection.setTitle(titleOf(originalName));
+        collection.setArtistName(null);
+        collection.setImagePath(COLLECTION_DIR + "/" + fileName);
+        collection.setNote(null);
+        collection.setCollectedAt(LocalDateTime.now(ZONE));
+        return collection;
+    }
+
+    /**
+     * 读文件头判断真实图片类型，返回规范扩展名；不是支持的图片返回 null
+     */
+    private String detectImageExtension(MultipartFile file) {
+        byte[] head = new byte[12];
+        int read;
+        try (InputStream in = file.getInputStream()) {
+            read = in.readNBytes(head, 0, head.length);
+        } catch (IOException e) {
+            return null;
+        }
+        if (read >= 3 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF) {
+            return "jpg";
+        }
+        if (read >= 8 && (head[0] & 0xFF) == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G'
+                && (head[4] & 0xFF) == 0x0D && (head[5] & 0xFF) == 0x0A && (head[6] & 0xFF) == 0x1A && (head[7] & 0xFF) == 0x0A) {
+            return "png";
+        }
+        if (read >= 6 && head[0] == 'G' && head[1] == 'I' && head[2] == 'F' && head[3] == '8'
+                && (head[4] == '7' || head[4] == '9') && head[5] == 'a') {
+            return "gif";
+        }
+        if (read >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P') {
+            return "webp";
+        }
+        return null;
+    }
+
+    /** jpeg 的规范扩展名统一成 jpg，避免同名规则里出现两种写法 */
+    private String normalizeExt(String ext) {
+        if ("jpeg".equals(ext)) {
+            return "jpg";
+        }
+        return ext;
+    }
+
+    /**
+     * 原始文件名只取最后一段，去掉路径和空白，防止带上目录穿越的内容
+     */
+    private String originalNameOf(MultipartFile file) {
+        String name = file.getOriginalFilename();
+        if (name == null || name.isBlank()) {
+            return "未命名";
+        }
+        // 有的浏览器会带完整的 Windows 路径
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
+        if (slash >= 0) {
+            name = name.substring(slash + 1);
+        }
+        return name.trim();
+    }
+
+    /**
+     * 标题存原文件名去掉扩展名；超长截断，不报错
+     */
+    private String titleOf(String originalName) {
+        int dotIndex = originalName.lastIndexOf('.');
+        String title = dotIndex > 0 ? originalName.substring(0, dotIndex) : originalName;
+        title = title.trim();
+        if (title.isEmpty()) {
+            return "未命名";
+        }
+        if (title.length() > MAX_TITLE_LENGTH) {
+            return title.substring(0, MAX_TITLE_LENGTH);
+        }
+        return title;
+    }
+
+    /** 回滚时删掉已经写下的文件；删不掉只能记日志，不能盖住原始异常 */
+    private void deleteQuietly(List<Path> paths) {
+        for (Path path : paths) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException e) {
+                log.warn("上传失败后清理图片文件失败: {}", path, e);
+            }
+        }
+    }
+
+    @Override
     public List<PushCharacterVO> listCharacters() {
         List<PushCharacter> characters = loadSortedCharacters();
         List<PushCharacterVO> voList = new ArrayList<>();
@@ -329,7 +532,10 @@ public class PushServiceImpl implements PushService {
         vo.setTitle(collection.getTitle());
         vo.setArtistName(collection.getArtistName());
         vo.setImageUrl(PushImageConfig.IMAGE_URL_PREFIX + collection.getImagePath());
-        vo.setPageUrl(PIXIV_WORK_URL + collection.getPixivId());
+        // 自己上传的图没有 pixiv 编号，拼出来会是 /artworks/null，所以只在有编号时给页面地址
+        if (collection.getPixivId() != null) {
+            vo.setPageUrl(PIXIV_WORK_URL + collection.getPixivId());
+        }
         vo.setNote(collection.getNote());
         vo.setCollectedAt(collection.getCollectedAt());
         return vo;

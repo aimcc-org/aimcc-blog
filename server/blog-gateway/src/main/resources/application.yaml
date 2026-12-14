@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: blog-gateway
+  # 上传图片不限体积，只限数量（后端校验一次最多 10 张）。
+  # 网关本身不解析 multipart，请求体是流式转给 admin 的，所以这里不用配缓冲上限；
+  # 注意 Boot 4 里已经没有 spring.codec.max-in-memory-size 了，别再往这加（写了也不生效）
   cloud:
     gateway:
       server:
@@ -24,6 +27,10 @@ spring:
               order: -2
               predicates:
                 - Path=/api/admin/push/**
+              metadata:
+                # 上传图一次最多 10 张、不限体积，手机网络下传大图超过 10 秒很正常，
+                # 这条路由单独放宽到 60 秒，不影响其他接口的 10 秒超时
+                response-timeout: 60000
             # 管理路由必须排在前面：/api/admin/** 同时命中下面那条 /api/**
             # 用 order 显式压到最优先，不依赖 YAML 书写顺序
             - id: admin-api

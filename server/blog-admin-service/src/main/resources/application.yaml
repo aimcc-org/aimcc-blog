@@ -8,6 +8,12 @@ server:
 spring:
   application:
     name: blog-admin-service
+  servlet:
+    multipart:
+      # 自己上传图片进收藏表：不限体积（-1 = 不限制），只限张数，由业务代码拦 10 张。
+      # 默认是单张 1MB / 整个请求 10MB，不放开的话原图很容易被拒
+      max-file-size: -1
+      max-request-size: -1
   data:
     redis:
       host: localhost
