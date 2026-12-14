@@ -1,6 +1,6 @@
 import "./styles/push-board.less";
 import { useEffect, useState } from "react";
-import type { SyntheticEvent } from "react";
+import type { ChangeEvent, SyntheticEvent } from "react";
 
 /** token 存本地，刷新页面不用重新登录 */
 const TOKEN_KEY = "aimcc_admin_token";
@@ -28,6 +28,14 @@ interface Character {
   searchTag: string;
   sort: number;
   enabled: number;
+}
+
+/** 上传成功后后端返回的收藏记录，只需要列表展示用到的字段 */
+interface UploadedImage {
+  id: number;
+  title: string;
+  characterName: string;
+  imageUrl: string;
 }
 
 interface ApiResult<T> {
@@ -76,6 +84,13 @@ export default function PushBoard() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  /** 上传区：挂到哪个角色、选了哪些文件、上传中、这一批传完的结果 */
+  const [uploadCharacterId, setUploadCharacterId] = useState("");
+  const [uploadFiles, setUploadFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploaded, setUploaded] = useState<UploadedImage[]>([]);
+  /** 换 key 强制重建 file input，否则选完文件后清不掉 */
+  const [fileInputKey, setFileInputKey] = useState(0);
 
   useEffect(() => {
     setToken(readToken());
@@ -90,6 +105,17 @@ export default function PushBoard() {
     void loadCandidates(token);
     void loadCharacters(token);
   }, [token]);
+
+  /** 角色拉回来后默认选中第一个启用的，省得每次手点 */
+  useEffect(() => {
+    if (uploadCharacterId !== "") {
+      return;
+    }
+    const firstEnabled = characters.find((item) => item.enabled === 1);
+    if (firstEnabled) {
+      setUploadCharacterId(String(firstEnabled.id));
+    }
+  }, [characters, uploadCharacterId]);
 
   function clearToken(reason: string) {
     window.localStorage.removeItem(TOKEN_KEY);
@@ -339,6 +365,85 @@ export default function PushBoard() {
     }
   }
 
+  /** 选中文件：只留前 10 张，和后端上限对齐 */
+  function handlePickFiles(event: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? []);
+    setError("");
+    if (picked.length > 10) {
+      setError("一次最多上传 10 张，已只保留前 10 张。");
+    }
+    setUploadFiles(picked.slice(0, 10));
+  }
+
+  /** 上传：把选中的图挂到指定角色下，成功后就地列出结果 */
+  async function handleUpload() {
+    if (uploadCharacterId === "") {
+      setError("先选一个角色。");
+      return;
+    }
+    if (uploadFiles.length === 0) {
+      setError("先选图片。");
+      return;
+    }
+    setUploading(true);
+    setError("");
+    setMessage("");
+    const form = new FormData();
+    form.append("characterId", uploadCharacterId);
+    for (const file of uploadFiles) {
+      form.append("files", file);
+    }
+    try {
+      const result = await callApi<UploadedImage[]>(
+        "/admin/push/collections/upload",
+        { method: "POST", headers: { satoken: token }, body: form }
+      );
+      if (result.code === 401) {
+        clearToken("登录已过期，请重新登录。");
+        return;
+      }
+      if (result.code !== 200) {
+        setError(result.message);
+        return;
+      }
+      const saved = result.data ?? [];
+      setUploaded((list) => [...saved, ...list]);
+      setMessage(
+        `已上传 ${saved.length} 张，挂在「${saved[0].characterName}」下。`
+      );
+      setUploadFiles([]);
+      setFileInputKey((key) => key + 1);
+    } catch {
+      setError("上传失败，检查一下后端服务是否在线。");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  /** 删掉刚上传的某一张（记录和文件一起删，后端已经处理） */
+  async function handleDeleteUploaded(id: number) {
+    setError("");
+    setMessage("");
+    try {
+      const result = await callApi<void>(`/admin/push/collections/${id}`, {
+        method: "DELETE",
+        headers: { satoken: token },
+      });
+      if (result.code === 401) {
+        clearToken("登录已过期，请重新登录。");
+        return;
+      }
+      if (result.code !== 200) {
+        setError(result.message);
+        return;
+      }
+      setUploaded((list) => list.filter((item) => item.id !== id));
+      setMessage("已删除。");
+    } catch {
+      setError("删除失败。");
+    }
+  }
+
   if (token === "") {
     return (
       <section className="push-board">
@@ -497,6 +602,74 @@ export default function PushBoard() {
               </button>
             </div>
           </form>
+        )}
+      </section>
+
+      <section className="push-board__upload">
+        <div className="push-board__characters-head">
+          <span className="push-board__hint">
+            自己上传的图：选角色，一次最多 10 张，大小不限。
+          </span>
+        </div>
+        <div className="push-board__upload-row">
+          <select
+            className="push-board__select"
+            value={uploadCharacterId}
+            onChange={(event) => setUploadCharacterId(event.target.value)}
+          >
+            <option value="">选择角色</option>
+            {characters
+              .filter((character) => character.enabled === 1)
+              .map((character) => (
+                <option value={character.id} key={character.id}>
+                  {character.name}
+                </option>
+              ))}
+          </select>
+          <input
+            className="push-board__file"
+            key={fileInputKey}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={handlePickFiles}
+          />
+          <button
+            className="push-board__submit"
+            type="button"
+            disabled={uploading}
+            onClick={() => void handleUpload()}
+          >
+            {uploading
+              ? "上传中…"
+              : `上传${
+                  uploadFiles.length > 0 ? `（${uploadFiles.length}）` : ""
+                }`}
+          </button>
+        </div>
+        {uploaded.length > 0 && (
+          <div className="push-board__upload-result">
+            {uploaded.map((item) => (
+              <figure className="push-board__upload-item" key={item.id}>
+                <img
+                  className="push-board__upload-image"
+                  src={imageSource(item.imageUrl)}
+                  alt={item.title}
+                />
+                <figcaption className="push-board__upload-caption">
+                  <span title={item.title}>{item.title}</span>
+                  <button
+                    className="push-board__character-edit"
+                    type="button"
+                    title="删除这张"
+                    onClick={() => void handleDeleteUploaded(item.id)}
+                  >
+                    删
+                  </button>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
         )}
       </section>
 
