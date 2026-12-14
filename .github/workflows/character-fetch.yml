@@ -38,12 +38,12 @@ jobs:
 
       # 登录凭证放在仓库 Secret 里，这里只把它交给当前这一步
       # CHARACTERS_URL 是线上的角色清单接口（免登录），抓图前先问它要启用中的角色；
-      # PUSHED_CHECK_URL 是只读历史编号接口；换域名或机器时改这两行。
+      # PUSHED_CHECK_URL 是只读历史编号接口；两个地址复用仓库 Secret SERVER_IP。
       - name: Fetch from pixiv
         env:
           PIXIV_PHPSESSID: ${{ secrets.PIXIV_PHPSESSID }}
-          CHARACTERS_URL: http://47.99.174.185/api/admin/push/characters/public
-          PUSHED_CHECK_URL: http://47.99.174.185/api/admin/push/pushed/check
+          CHARACTERS_URL: http://${{ secrets.SERVER_IP }}/api/admin/push/characters/public
+          PUSHED_CHECK_URL: http://${{ secrets.SERVER_IP }}/api/admin/push/pushed/check
         run: |
           set -e
           args=""
