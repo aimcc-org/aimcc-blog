@@ -101,8 +101,7 @@
     font: inherit;
     font-size: 13px;
     cursor: pointer;
-    transition:
-      border-color var(--transition-fast),
+    transition: border-color var(--transition-fast),
       color var(--transition-fast);
 
     &:hover {
@@ -136,8 +135,7 @@
     color: var(--color-muted);
     font: inherit;
     cursor: pointer;
-    transition:
-      border-color var(--transition-fast),
+    transition: border-color var(--transition-fast),
       color var(--transition-fast);
 
     &:hover {
@@ -152,6 +150,31 @@
     gap: 8px;
   }
 
+  &__character-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  &__character-edit {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color var(--transition-fast),
+      color var(--transition-fast);
+
+    &:hover {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+  }
+
   &__character-toggle {
     height: 30px;
     padding: 0 12px;
@@ -162,10 +185,8 @@
     font: inherit;
     font-size: 13px;
     cursor: pointer;
-    transition:
-      background var(--transition-fast),
-      border-color var(--transition-fast),
-      color var(--transition-fast);
+    transition: background var(--transition-fast),
+      border-color var(--transition-fast), color var(--transition-fast);
 
     &:disabled {
       opacity: 0.6;

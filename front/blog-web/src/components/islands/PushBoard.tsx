@@ -60,7 +60,7 @@ export default function PushBoard() {
   const [collectedIds, setCollectedIds] = useState<number[]>([]);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [pendingCharacterId, setPendingCharacterId] = useState<number | null>(
-    null,
+    null
   );
   const [showAddForm, setShowAddForm] = useState(false);
   const [newCode, setNewCode] = useState("");
@@ -69,6 +69,10 @@ export default function PushBoard() {
   const [newTag, setNewTag] = useState("");
   const [newSort, setNewSort] = useState("");
   const [adding, setAdding] = useState(false);
+  /** 正在修改的角色 id，null 表示表单处于「新增」状态 */
+  const [editingId, setEditingId] = useState<number | null>(null);
+  /** 保存修改时要带上的原启用状态，避免顺手把停用的角色改成启用 */
+  const [editingEnabled, setEditingEnabled] = useState(1);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -162,7 +166,7 @@ export default function PushBoard() {
             sort: character.sort,
             enabled: nextEnabled,
           }),
-        },
+        }
       );
       if (result.code === 401) {
         clearToken("登录已过期，请重新登录。");
@@ -179,12 +183,12 @@ export default function PushBoard() {
             return updated;
           }
           return item;
-        }),
+        })
       );
       setMessage(
         nextEnabled === 1
           ? `已启用：${character.name}`
-          : `已停用：${character.name}`,
+          : `已停用：${character.name}`
       );
     } catch {
       setError("切换失败。");
@@ -193,25 +197,31 @@ export default function PushBoard() {
     }
   }
 
-  /** 录入一个新角色，建完默认就是启用状态 */
-  async function handleAddCharacter(event: SyntheticEvent<HTMLFormElement>) {
+  /** 保存角色：新增走 POST，修改走 PUT（后端修改时不认代号，所以代号只读） */
+  async function handleSaveCharacter(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setAdding(true);
     setError("");
     setMessage("");
+    const isNew = editingId === null;
     try {
-      const result = await callApi<number>("/admin/push/characters", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", satoken: token },
-        body: JSON.stringify({
-          code: newCode.trim(),
-          name: newName.trim(),
-          series: newSeries.trim(),
-          searchTag: newTag.trim(),
-          sort: newSort === "" ? 0 : Number(newSort),
-          enabled: 1,
-        }),
-      });
+      const result = await callApi<number>(
+        isNew
+          ? "/admin/push/characters"
+          : `/admin/push/characters/${editingId}`,
+        {
+          method: isNew ? "POST" : "PUT",
+          headers: { "Content-Type": "application/json", satoken: token },
+          body: JSON.stringify({
+            code: newCode.trim(),
+            name: newName.trim(),
+            series: newSeries.trim(),
+            searchTag: newTag.trim(),
+            sort: newSort === "" ? 0 : Number(newSort),
+            enabled: isNew ? 1 : editingEnabled,
+          }),
+        }
+      );
       if (result.code === 401) {
         clearToken("登录已过期，请重新登录。");
         return;
@@ -220,33 +230,61 @@ export default function PushBoard() {
         setError(result.message);
         return;
       }
-      setMessage(`已新增角色：${newName.trim()}，默认启用`);
+      setMessage(
+        isNew
+          ? `已新增角色：${newName.trim()}，默认启用`
+          : `已更新角色：${newName.trim()}`
+      );
       setNewCode("");
       setNewName("");
       setNewSeries("");
       setNewTag("");
       setNewSort("");
+      setEditingId(null);
       setShowAddForm(false);
       await loadCharacters(token);
     } catch {
-      setError("新增角色失败。");
+      setError(isNew ? "新增角色失败。" : "修改角色失败。");
     } finally {
       setAdding(false);
     }
   }
 
-  /** 展开表单时把排序号预填成「现有最大 + 1」，新角色排在最后 */
+  /** 点「改」把该角色原有信息填进表单 */
+  function openEditForm(character: Character) {
+    setEditingId(character.id);
+    setEditingEnabled(character.enabled);
+    setNewCode(character.code);
+    setNewName(character.name);
+    setNewSeries(character.series ?? "");
+    setNewTag(character.searchTag);
+    setNewSort(String(character.sort));
+    setShowAddForm(true);
+    setError("");
+    setMessage("");
+  }
+
+  /** 展开「录入角色」表单：清空并预填排序号，新角色排在最后 */
   function toggleAddForm() {
-    if (!showAddForm) {
-      let maxSort = 0;
-      for (const character of characters) {
-        if (character.sort > maxSort) {
-          maxSort = character.sort;
-        }
-      }
-      setNewSort(String(maxSort + 1));
+    if (showAddForm) {
+      setShowAddForm(false);
+      setEditingId(null);
+      return;
     }
-    setShowAddForm((open) => !open);
+    let maxSort = 0;
+    for (const character of characters) {
+      if (character.sort > maxSort) {
+        maxSort = character.sort;
+      }
+    }
+    setEditingId(null);
+    setEditingEnabled(1);
+    setNewCode("");
+    setNewName("");
+    setNewSeries("");
+    setNewTag("");
+    setNewSort(String(maxSort + 1));
+    setShowAddForm(true);
   }
 
   async function handleLogin(event: SyntheticEvent<HTMLFormElement>) {
@@ -282,7 +320,7 @@ export default function PushBoard() {
           method: "POST",
           headers: { "Content-Type": "application/json", satoken: token },
           body: JSON.stringify({ note: "" }),
-        },
+        }
       );
       if (result.code === 401) {
         clearToken("登录已过期，请重新登录。");
@@ -371,20 +409,29 @@ export default function PushBoard() {
         </div>
         <div className="push-board__character-list">
           {characters.map((character) => (
-            <button
-              key={character.id}
-              type="button"
-              className={
-                character.enabled === 1
-                  ? "push-board__character-toggle push-board__character-toggle--on"
-                  : "push-board__character-toggle"
-              }
-              title={character.searchTag}
-              disabled={pendingCharacterId === character.id}
-              onClick={() => void handleToggleCharacter(character)}
-            >
-              {character.name}
-            </button>
+            <span className="push-board__character-item" key={character.id}>
+              <button
+                type="button"
+                className={
+                  character.enabled === 1
+                    ? "push-board__character-toggle push-board__character-toggle--on"
+                    : "push-board__character-toggle"
+                }
+                title={character.searchTag}
+                disabled={pendingCharacterId === character.id}
+                onClick={() => void handleToggleCharacter(character)}
+              >
+                {character.name}
+              </button>
+              <button
+                type="button"
+                className="push-board__character-edit"
+                title="修改角色名、标签、排序"
+                onClick={() => openEditForm(character)}
+              >
+                改
+              </button>
+            </span>
           ))}
           {characters.length === 0 && (
             <span className="push-board__hint">还没有角色，先录入一个。</span>
@@ -392,11 +439,17 @@ export default function PushBoard() {
         </div>
 
         {showAddForm && (
-          <form className="push-board__add-form" onSubmit={handleAddCharacter}>
+          <form className="push-board__add-form" onSubmit={handleSaveCharacter}>
+            {editingId !== null && (
+              <p className="push-board__hint">
+                正在修改：{newCode}（代号建好后不能改）
+              </p>
+            )}
             <input
               className="push-board__input"
               placeholder="角色代号（小写字母/数字/下划线，建好不能改）"
               value={newCode}
+              disabled={editingId !== null}
               onChange={(event) => setNewCode(event.target.value)}
             />
             <input
@@ -430,12 +483,15 @@ export default function PushBoard() {
                 type="submit"
                 disabled={adding}
               >
-                {adding ? "保存中…" : "保存"}
+                {adding ? "保存中…" : editingId === null ? "保存" : "保存修改"}
               </button>
               <button
                 className="push-board__cancel"
                 type="button"
-                onClick={() => setShowAddForm(false)}
+                onClick={() => {
+                  setShowAddForm(false);
+                  setEditingId(null);
+                }}
               >
                 取消
               </button>
