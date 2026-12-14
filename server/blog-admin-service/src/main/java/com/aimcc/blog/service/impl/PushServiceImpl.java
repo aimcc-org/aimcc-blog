@@ -36,6 +36,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -106,12 +107,15 @@ public class PushServiceImpl implements PushService {
         LambdaQueryWrapper<PushCandidate> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(PushCandidate::getPushDate, pushDate);
         wrapper.eq(PushCandidate::getStatus, PushCandidate.STATUS_PENDING);
-        wrapper.orderByAsc(PushCandidate::getId);
-        List<PushCandidate> candidates = pushCandidateMapper.selectList(wrapper);
+        List<PushCandidate> candidates = new ArrayList<>(pushCandidateMapper.selectList(wrapper));
+
+        // 同一天有好几批时，最新的批排在最前（3 → 2 → 1），批内仍按 id 升序
+        candidates.sort(Comparator.comparing((PushCandidate candidate) -> batchOf(candidate.getImagePath()))
+                .reversed()
+                .thenComparing(PushCandidate::getId));
 
         Map<Long, PushCharacter> characterById = loadCharacterById();
 
-        // 同一天有几批，按 id 排已经是「早上的批在前、晚上的批在后」
         List<PushCandidateVO> voList = new ArrayList<>();
         for (PushCandidate candidate : candidates) {
             PushCharacter character = characterById.get(candidate.getCharacterId());
