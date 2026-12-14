@@ -64,7 +64,7 @@ def search(session_id, tag):
     encoded = urllib.parse.quote(tag, safe="")
     params = {}
     params["word"] = tag
-    params["order"] = "date_d"
+    params["order"] = "popular_d"
     params["mode"] = "safe"
     params["p"] = "1"
     params["s_mode"] = "s_tag"
