@@ -39,6 +39,11 @@ scp deploy/compose-worker.yml root@<B 机 IP>:/opt/blog-worker/docker-compose.ym
 
 ## 改动这份文件时的注意
 
-- 改完先本地校验语法：`docker compose -f deploy/compose-main.yml config -q`
-- 改了 A 机的端口映射或数据卷，CI 只会重建 `eureka gateway public admin`，**mysql / redis 需要手动 `docker compose up -d mysql redis`** 才生效
+- 改完先本地校验语法（两份都要带变量，否则 `${SERVER_IP}` 会被替换成空值，`config -q` 照样返回 0，但配置是坏的）：
+  ```bash
+  SERVER_IP=127.0.0.1 B_SERVER_IP=127.0.0.1 docker compose -f deploy/compose-main.yml config -q
+  SERVER_IP=127.0.0.1 B_SERVER_IP=127.0.0.1 docker compose -f deploy/compose-worker.yml config -q
+  ```
+- `SERVER_IP`（A 机）、`B_SERVER_IP`（B 机）不是写死在文件里的：部署时由 `.github/workflows/deploy.yml` 从 GitHub Secrets 取出，随 SSH 命令 `export` 给远端 shell。换机器只改 Secrets，这两份文件不用动
+- 改了 A 机的端口映射或数据卷，CI 只会重建 `eureka gateway public admin`，**mysql / redis 需要手动 `docker compose up -d mysql redis`** 才生效（手动执行时同样要先 `export SERVER_IP=... B_SERVER_IP=...`）
 - 数据卷名已在 `compose-main.yml` 末尾写死为 `blog-compose_blog-mysql-data`，改目录名不会挂到空卷

@@ -13,6 +13,9 @@
 # 和 A 机的 deploy/compose-main.yml 的关键差异：
 #   1. 只跑两个业务服务：不跑 mysql / redis / eureka / gateway / nginx / migration
 #   2. 数据源、Redis、注册中心全部指向 A 机的公网地址
+#      （SERVER_IP / B_SERVER_IP 这两个变量不在本文件里写死，由部署 workflow 通过 SSH 传入，
+#        见 .github/workflows/deploy.yml；本机手动校验时这样跑：
+#        SERVER_IP=127.0.0.1 B_SERVER_IP=127.0.0.1 docker compose -f deploy/compose-worker.yml config -q）
 #   3. 必须显式声明 EUREKA_INSTANCE_IP_ADDRESS：容器内探测到的是 172.x，
 #      A 机的网关在另一个机房，拿这个地址连不过来
 #   4. 不能写 depends_on：本机没有 mysql / redis / eureka 这些服务可依赖
@@ -28,18 +31,18 @@ services:
       - "8081:8081"
     environment:
       # ---------- 数据源：A 机公网 ----------
-      SPRING_DATASOURCE_URL: "jdbc:mysql://47.99.174.185:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://${SERVER_IP}:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
       # ---------- Redis：A 机公网 ----------
-      SPRING_DATA_REDIS_HOST: "47.99.174.185"
+      SPRING_DATA_REDIS_HOST: "${SERVER_IP}"
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
       # ---------- 注册中心：A 机公网 ----------
-      EUREKA_URL: "http://47.99.174.185:8761/eureka"
+      EUREKA_URL: "http://${SERVER_IP}:8761/eureka"
       # 关键：不写这两行，名册里这条实例的地址会是容器内的 172.x，
       # A 机网关永远连不进 B 机，表现为「一半请求 500」
-      EUREKA_INSTANCE_IP_ADDRESS: "47.94.110.198"
+      EUREKA_INSTANCE_IP_ADDRESS: "${B_SERVER_IP}"
       EUREKA_INSTANCE_NON_SECURE_PORT: 8081
       # 生产环境关闭接口文档
       SPRINGDOC_ENABLED: "false"
@@ -59,16 +62,16 @@ services:
       - "8082:8082"
     environment:
       # ---------- 数据源：A 机公网 ----------
-      SPRING_DATASOURCE_URL: "jdbc:mysql://47.99.174.185:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://${SERVER_IP}:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
       # ---------- Redis：A 机公网（登录态、缓存都在这，跨公网延迟比 public 更敏感） ----------
-      SPRING_DATA_REDIS_HOST: "47.99.174.185"
+      SPRING_DATA_REDIS_HOST: "${SERVER_IP}"
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
       # ---------- 注册中心：A 机公网 ----------
-      EUREKA_URL: "http://47.99.174.185:8761/eureka"
-      EUREKA_INSTANCE_IP_ADDRESS: "47.94.110.198"
+      EUREKA_URL: "http://${SERVER_IP}:8761/eureka"
+      EUREKA_INSTANCE_IP_ADDRESS: "${B_SERVER_IP}"
       EUREKA_INSTANCE_NON_SECURE_PORT: 8082
       # ---------- 角色图推送 ----------
       # 图片文件存在本机，所以取图任务只在本机打开；A 机的 admin 没有这一行，任务不会加载
