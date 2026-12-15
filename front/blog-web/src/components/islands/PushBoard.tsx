@@ -2,7 +2,10 @@ import "./styles/push-board.less";
 import { useEffect, useState } from "react";
 import type { ChangeEvent, SyntheticEvent } from "react";
 
-/** token 存本地，刷新页面不用重新登录 */
+/** 一次请求最多带几张：后端限制 10 张，前端按这个大小切批，选多少张都能传 */
+const UPLOAD_BATCH_SIZE = 10;
+
+/** 和推送页面共用同一个 token，登录过任意一个页面就不用再登 */
 const TOKEN_KEY = "aimcc_admin_token";
 
 /** 和 lib/api.ts 保持一致：线上走相对路径 /api，由前端 nginx 转给网关 */
@@ -91,6 +94,8 @@ export default function PushBoard() {
   const [characterListOpen, setCharacterListOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  /** 分批上传的进度文案，例如「上传中 20/50（第 2/5 批）」 */
+  const [progress, setProgress] = useState("");
   const [uploaded, setUploaded] = useState<UploadedImage[]>([]);
   /** 换 key 强制重建 file input，否则选完文件后清不掉 */
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -380,35 +385,67 @@ export default function PushBoard() {
     setUploading(true);
     setError("");
     setMessage("");
-    const form = new FormData();
-    form.append("characterId", uploadCharacterId);
-    for (const file of uploadFiles) {
-      form.append("files", file);
+    const total = uploadFiles.length;
+    const totalBatches = Math.ceil(total / UPLOAD_BATCH_SIZE);
+    /** 失败的批次里的文件留着，用户可以直接重传这部分 */
+    const remainingFiles: File[] = [];
+    const failures: string[] = [];
+    let savedCount = 0;
+    let characterName = "";
+    for (let start = 0; start < total; start += UPLOAD_BATCH_SIZE) {
+      const batchNo = start / UPLOAD_BATCH_SIZE + 1;
+      const batch = uploadFiles.slice(start, start + UPLOAD_BATCH_SIZE);
+      setProgress(
+        `上传中 ${Math.min(
+          start + batch.length,
+          total
+        )}/${total}（第 ${batchNo}/${totalBatches} 批）`
+      );
+      const form = new FormData();
+      form.append("characterId", uploadCharacterId);
+      for (const file of batch) {
+        form.append("files", file);
+      }
+      try {
+        const result = await callApi<UploadedImage[]>(
+          "/admin/push/collections/upload",
+          { method: "POST", headers: { satoken: token }, body: form }
+        );
+        if (result.code === 401) {
+          clearToken("登录已过期，请重新登录。");
+          return;
+        }
+        if (result.code !== 200) {
+          failures.push(`第 ${batchNo} 批：${result.message}`);
+          remainingFiles.push(...batch);
+          continue;
+        }
+        const saved = result.data ?? [];
+        setUploaded((list) => [...saved, ...list]);
+        savedCount += saved.length;
+        if (saved.length > 0) {
+          characterName = saved[0].characterName;
+        }
+      } catch {
+        failures.push(`第 ${batchNo} 批：请求失败`);
+        remainingFiles.push(...batch);
+      }
     }
-    try {
-      const result = await callApi<UploadedImage[]>(
-        "/admin/push/collections/upload",
-        { method: "POST", headers: { satoken: token }, body: form }
-      );
-      if (result.code === 401) {
-        clearToken("登录已过期，请重新登录。");
-        return;
-      }
-      if (result.code !== 200) {
-        setError(result.message);
-        return;
-      }
-      const saved = result.data ?? [];
-      setUploaded((list) => [...saved, ...list]);
-      setMessage(
-        `已上传 ${saved.length} 张，挂在「${saved[0].characterName}」下。`
-      );
-      setUploadFiles([]);
+    setUploading(false);
+    setProgress("");
+    setUploadFiles(remainingFiles);
+    if (remainingFiles.length === 0) {
       setFileInputKey((key) => key + 1);
-    } catch {
-      setError("上传失败，检查一下后端服务是否在线。");
-    } finally {
-      setUploading(false);
+    }
+    if (savedCount > 0) {
+      setMessage(`已上传 ${savedCount} 张，挂在「${characterName}」下。`);
+    }
+    if (failures.length > 0) {
+      setError(
+        `有 ${
+          remainingFiles.length
+        } 张没传上去，已留在选择里可以重传：${failures.join("；")}`
+      );
     }
   }
 
@@ -625,7 +662,7 @@ export default function PushBoard() {
       <section className="push-board__upload">
         <div className="push-board__characters-head">
           <span className="push-board__hint">
-            自己上传的图：选角色，一次最多 10 张，大小不限。
+            自己上传的图：选角色，可多选，系统按每批 10 张依次上传，大小不限。
           </span>
         </div>
         <div className="push-board__upload-row">
@@ -686,7 +723,7 @@ export default function PushBoard() {
             onClick={() => void handleUpload()}
           >
             {uploading
-              ? "上传中…"
+              ? progress || "上传中…"
               : `上传${
                   uploadFiles.length > 0 ? `（${uploadFiles.length}）` : ""
                 }`}
