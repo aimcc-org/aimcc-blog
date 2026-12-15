@@ -29,6 +29,7 @@ interface Collection {
 
 interface Character {
   id: number;
+  code: string;
   name: string;
   series: string;
   sort: number;
@@ -73,6 +74,8 @@ export default function CollectionWall() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
+  /** 标签区的搜索词，只筛标签本身，不影响已拉到的图 */
+  const [tagQuery, setTagQuery] = useState("");
   /** 当前选中的角色 id，ALL_CHARACTERS 表示不限角色 */
   const [activeId, setActiveId] = useState<number>(ALL_CHARACTERS);
   const [collections, setCollections] = useState<Collection[]>([]);
@@ -203,6 +206,17 @@ export default function CollectionWall() {
     }
   }
 
+  /** 标签搜索：空关键字显示全部，否则按角色名、代号、作品模糊匹配 */
+  const tagKeyword = tagQuery.trim().toLowerCase();
+  const visibleCharacters = characters.filter((character) => {
+    if (tagKeyword === "") {
+      return true;
+    }
+    return [character.name, character.code, character.series].some((value) =>
+      (value ?? "").toLowerCase().includes(tagKeyword)
+    );
+  });
+
   if (token === "") {
     return (
       <section className="collection-wall">
@@ -244,6 +258,18 @@ export default function CollectionWall() {
         </span>
       </header>
 
+      <div className="collection-wall__tagbar">
+        <input
+          className="collection-wall__search"
+          placeholder="搜索角色（名字 / 代号 / 作品）"
+          value={tagQuery}
+          onChange={(event) => setTagQuery(event.target.value)}
+        />
+        <span className="collection-wall__hint">
+          {visibleCharacters.length} 个角色
+        </span>
+      </div>
+
       <div className="collection-wall__tags">
         <button
           type="button"
@@ -256,7 +282,7 @@ export default function CollectionWall() {
         >
           全部
         </button>
-        {characters.map((character) => (
+        {visibleCharacters.map((character) => (
           <button
             key={character.id}
             type="button"
@@ -271,6 +297,9 @@ export default function CollectionWall() {
             {character.name}
           </button>
         ))}
+        {visibleCharacters.length === 0 && (
+          <span className="collection-wall__hint">没找到这个角色</span>
+        )}
       </div>
 
       {error && <p className="collection-wall__error">{error}</p>}

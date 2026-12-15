@@ -64,12 +64,29 @@
     color: #d33;
   }
 
-  /* 标签条：一行放不下就横向滚动 */
+  /* 标签条：一行放不下就换行，配合搜索框找角色 */
+  &__tagbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  &__search {
+    flex: 1;
+    max-width: 320px;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: inherit;
+    font: inherit;
+  }
+
   &__tags {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    overflow-x: auto;
-    padding-bottom: 4px;
   }
 
   &__tag {
