@@ -41,7 +41,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -62,9 +61,6 @@ public class PushServiceImpl implements PushService {
 
     /** 一次上传最多几张：手机端一次拍/选太多容易超时，10 张够用 */
     private static final int MAX_UPLOAD_FILES = 10;
-
-    /** 上传允许的扩展名；真实格式还要再看文件头 */
-    private static final Set<String> ALLOWED_UPLOAD_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "gif");
 
     /** 上传图的文件名前缀时间部分：20261214153012 */
     private static final DateTimeFormatter UPLOAD_NAME_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -306,19 +302,12 @@ public class PushServiceImpl implements PushService {
         }
 
         String originalName = originalNameOf(file);
-        String declaredExt = extensionOf(originalName).toLowerCase(Locale.ROOT);
-        if (!ALLOWED_UPLOAD_EXTENSIONS.contains(declaredExt)) {
-            throw new BizException(ErrorCode.BAD_REQUEST,
-                    "「" + originalName + "」格式不支持，只能传 jpg、jpeg、png、webp、gif");
-        }
 
-        // 扩展名可以随便改，所以按文件头判断真实类型，两者对不上就拒绝
+        // 只看文件头判断真实类型：后缀是客户端随手写的（网页存图、截图改名都会带错），不参与判断
         String actualExt = detectImageExtension(file);
         if (actualExt == null) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "「" + originalName + "」不是有效的图片文件");
-        }
-        if (!actualExt.equals(normalizeExt(declaredExt))) {
-            throw new BizException(ErrorCode.BAD_REQUEST, "「" + originalName + "」扩展名和真实格式不一致");
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "「" + originalName + "」不是支持的图片，请转成 JPG、PNG、WebP 或 GIF 再传");
         }
 
         // 文件名不带来源标记：和 pixiv 收藏的图放同一个目录、用同一种「编号.扩展名」的写法
@@ -373,14 +362,6 @@ public class PushServiceImpl implements PushService {
             return "webp";
         }
         return null;
-    }
-
-    /** jpeg 的规范扩展名统一成 jpg，避免同名规则里出现两种写法 */
-    private String normalizeExt(String ext) {
-        if ("jpeg".equals(ext)) {
-            return "jpg";
-        }
-        return ext;
     }
 
     /**
