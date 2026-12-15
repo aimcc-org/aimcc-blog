@@ -5,7 +5,7 @@
 # /opt/blog-compose/docker-compose.yml（改成默认文件名）。
 # 之所以在仓库里另起名字，是为了和本地那份、B 机那份区分开。
 # ------------------------------------------------------------
-# 和本地 docker-compose.yml 的区别：
+# 和本地 deploy/compose-local.yml 的区别：
 #   1. 镜像从 ACR 拉，不在服务器上构建（服务器没有源码，也没有 JDK / Node）
 #   2. 对外只开四个端口：
 #      nginx 80（对全网）、mysql 3306 / redis 6379 / eureka 8761（只对 B 机 IP 放行，
@@ -211,7 +211,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  # 显式写死卷名，并且和本地的 docker-compose.yml 用同一个名字（blog-mysql-data）。
+  # 显式写死卷名，并且和本地的 compose-local.yml 用同一个名字（blog-mysql-data）。
   # 好处有两个：
   #   1. 卷名不带「项目名_」前缀，目录改名、项目改名都不会挂到空卷上
   #   2. 本地和服务器卷名一致，导出/导入、备份脚本不用再区分环境

@@ -1,12 +1,14 @@
 # ============================================================
-# docker-compose.yml —— 一条命令把「两个中间件 + 三个后端 + 前端」六个容器起全
+# compose-local.yml —— 本地开发用：一条命令把「两个中间件 + 三个后端 + 前端」六个容器起全
 #
-# 用法（在本文件所在目录执行）：
-#   docker compose up -d --build   构建镜像并启动全部（-d 后台运行）
-#   docker compose ps              看状态
-#   docker compose logs -f         看日志
-#   docker compose down           停掉并删除容器（数据卷保留）
-#   docker compose up -d --remove-orphans   服务改名后清掉旧容器时用
+# 和另外两份的区别：这份用 build: 在本地构建镜像，线上两份是拉阿里云镜像。
+#
+# 用法（在仓库根目录执行）：
+#   docker compose -f deploy/compose-local.yml up -d --build   构建镜像并启动全部（-d 后台运行）
+#   docker compose -f deploy/compose-local.yml ps              看状态
+#   docker compose -f deploy/compose-local.yml logs -f         看日志
+#   docker compose -f deploy/compose-local.yml down            停掉并删除容器（数据卷保留）
+#   docker compose -f deploy/compose-local.yml up -d --remove-orphans   服务改名后清掉旧容器时用
 #
 # 拓扑（对外只有 nginx 的 80 端口）：
 #   浏览器 → nginx:80 → gateway:8080 ┬→ public:8081  (/api/**)
@@ -63,7 +65,7 @@ services:
   # 单独一个进程：网关发版重启不会连带注册中心一起消失。
   eureka:
     build:
-      context: ./server
+      context: ../server
       dockerfile: ../docker/server/Dockerfile
       args:
         MODULE: blog-eureka
@@ -87,7 +89,7 @@ services:
   # 这个容器没有 ports、不常驻，成功退出后状态是 Exited (0)，属于正常现象。
   migration:
     build:
-      context: ./server
+      context: ../server
       dockerfile: ../docker/server/Dockerfile
       args:
         MODULE: blog-migration
@@ -113,7 +115,7 @@ services:
   public:
     build:
       # jar 在 server/blog-public-service/target 里，上下文仍是 server/
-      context: ./server
+      context: ../server
       dockerfile: ../docker/server/Dockerfile
       args:
         MODULE: blog-public-service
@@ -160,7 +162,7 @@ services:
   # ---------- 管理服务：后台写接口 + 登录鉴权 ----------
   admin:
     build:
-      context: ./server
+      context: ../server
       dockerfile: ../docker/server/Dockerfile
       args:
         MODULE: blog-admin-service
@@ -200,7 +202,7 @@ services:
   # ---------- 网关：唯一入口，按路径前缀分流 ----------
   gateway:
     build:
-      context: ./server
+      context: ../server
       dockerfile: ../docker/server/Dockerfile
       args:
         MODULE: blog-gateway
@@ -235,7 +237,7 @@ services:
     # context 是仓库根目录，Dockerfile 里 COPY 的路径都相对仓库根写
     # 构建前前端必须已经 build 过（front/blog-web/dist/main 存在），否则会报找不到文件
     build:
-      context: .
+      context: ..
       dockerfile: docker/nginx/Dockerfile
     # 显式写名字，不依赖 compose 按「项目目录名-服务名」自动推导
     image: aimcc-blog-nginx:latest

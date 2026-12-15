@@ -8,7 +8,7 @@
 |---|---|---|
 | `deploy/compose-main.yml` | A 机：阿里云 ECS（杭州），入口 + 数据库 + 全栈 | `/opt/blog-compose/docker-compose.yml` |
 | `deploy/compose-worker.yml` | B 机：阿里云轻量（北京），只跑 public 副本 | `/opt/blog-worker/docker-compose.yml` |
-| `../docker-compose.yml` | 本地 Mac，开发用 | 不用动，就地执行 |
+| `deploy/compose-local.yml` | 本地 Mac，开发用 | 不用动，在仓库根执行 |
 
 ## 为什么仓库里要改名，落地时必须叫 `docker-compose.yml`
 
