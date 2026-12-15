@@ -86,6 +86,9 @@ export default function PushBoard() {
   const [loading, setLoading] = useState(false);
   /** 上传区：挂到哪个角色、选了哪些文件、上传中、这一批传完的结果 */
   const [uploadCharacterId, setUploadCharacterId] = useState("");
+  /** 角色搜索框的输入内容，和选中的 id 分开存，方便边打字边筛 */
+  const [characterQuery, setCharacterQuery] = useState("");
+  const [characterListOpen, setCharacterListOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploaded, setUploaded] = useState<UploadedImage[]>([]);
@@ -105,17 +108,6 @@ export default function PushBoard() {
     void loadCandidates(token);
     void loadCharacters(token);
   }, [token]);
-
-  /** 角色拉回来后默认选中第一个启用的，省得每次手点 */
-  useEffect(() => {
-    if (uploadCharacterId !== "") {
-      return;
-    }
-    const firstEnabled = characters.find((item) => item.enabled === 1);
-    if (firstEnabled) {
-      setUploadCharacterId(String(firstEnabled.id));
-    }
-  }, [characters, uploadCharacterId]);
 
   function clearToken(reason: string) {
     window.localStorage.removeItem(TOKEN_KEY);
@@ -444,6 +436,23 @@ export default function PushBoard() {
     }
   }
 
+  /** 角色搜索：不填关键字就列出全部角色（含停用的），否则按名字、代号、作品模糊匹配 */
+  const keywordZh = characterQuery.trim().toLowerCase();
+  const pickableCharacters = characters.filter((item) => {
+    if (keywordZh === "") {
+      return true;
+    }
+    return [item.name, item.code, item.series].some((value) =>
+      (value ?? "").toLowerCase().includes(keywordZh)
+    );
+  });
+
+  function chooseCharacter(character: Character) {
+    setUploadCharacterId(String(character.id));
+    setCharacterQuery(character.name);
+    setCharacterListOpen(false);
+  }
+
   if (token === "") {
     return (
       <section className="push-board">
@@ -488,14 +497,22 @@ export default function PushBoard() {
           <span className="push-board__hint">
             共 {candidates.length} 张，放 7 天后自动清掉，点了收藏才会长期保留。
           </span>
-          <button
-            className="push-board__refresh"
-            type="button"
-            disabled={loading}
-            onClick={() => void loadCandidates(token)}
-          >
-            {loading ? "刷新中…" : "刷新"}
-          </button>
+          <div className="push-board__toolbar-actions">
+            <a
+              className="push-board__refresh push-board__refresh--link"
+              href="/collections/"
+            >
+              已收藏
+            </a>
+            <button
+              className="push-board__refresh"
+              type="button"
+              disabled={loading}
+              onClick={() => void loadCandidates(token)}
+            >
+              {loading ? "刷新中…" : "刷新"}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -612,20 +629,48 @@ export default function PushBoard() {
           </span>
         </div>
         <div className="push-board__upload-row">
-          <select
-            className="push-board__select"
-            value={uploadCharacterId}
-            onChange={(event) => setUploadCharacterId(event.target.value)}
-          >
-            <option value="">选择角色</option>
-            {characters
-              .filter((character) => character.enabled === 1)
-              .map((character) => (
-                <option value={character.id} key={character.id}>
-                  {character.name}
-                </option>
-              ))}
-          </select>
+          <div className="push-board__picker">
+            <input
+              className="push-board__select push-board__picker-input"
+              placeholder="搜索角色（名字 / 代号 / 作品）"
+              value={characterQuery}
+              onChange={(event) => {
+                setCharacterQuery(event.target.value);
+                setCharacterListOpen(true);
+                if (event.target.value === "") {
+                  setUploadCharacterId("");
+                }
+              }}
+              onFocus={() => setCharacterListOpen(true)}
+              onBlur={() => setCharacterListOpen(false)}
+            />
+            {characterListOpen && (
+              <div
+                className="push-board__picker-list"
+                // 点选项时别让输入框先失焦，否则列表先关掉了
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                {pickableCharacters.map((character) => (
+                  <button
+                    className="push-board__picker-item"
+                    type="button"
+                    key={character.id}
+                    onClick={() => chooseCharacter(character)}
+                  >
+                    <span>{character.name}</span>
+                    <span className="push-board__picker-meta">
+                      {character.enabled === 1 ? character.series : "已停用"}
+                    </span>
+                  </button>
+                ))}
+                {pickableCharacters.length === 0 && (
+                  <span className="push-board__picker-meta">
+                    没找到这个角色
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
           <input
             className="push-board__file"
             key={fileInputKey}
