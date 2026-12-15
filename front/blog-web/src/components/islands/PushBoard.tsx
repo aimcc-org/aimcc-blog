@@ -362,14 +362,11 @@ export default function PushBoard() {
     }
   }
 
-  /** 选中文件：只留前 10 张，和后端上限对齐 */
+  /** 选中文件：全部留下，上传时再按 10 张一批切 */
   function handlePickFiles(event: ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []);
     setError("");
-    if (picked.length > 10) {
-      setError("一次最多上传 10 张，已只保留前 10 张。");
-    }
-    setUploadFiles(picked.slice(0, 10));
+    setUploadFiles(picked);
   }
 
   /** 上传：把选中的图挂到指定角色下，成功后就地列出结果 */
