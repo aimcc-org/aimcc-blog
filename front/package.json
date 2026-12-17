@@ -13,7 +13,8 @@
     "rebuild": "rush rebuild",
     "purge": "rush purge",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "format:files": "prettier --check"
   },
   "devDependencies": {
     "@microsoft/rush": "5.179.0",
