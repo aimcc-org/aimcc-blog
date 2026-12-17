@@ -1,0 +1,81 @@
+import { Alert, Button, Space, Typography } from "antd";
+import { useState } from "react";
+import { useCandidates } from "@/hooks/useCandidates";
+import { useCharacters } from "@/hooks/useCharacters";
+import { useUpload } from "@/hooks/useUpload";
+import CandidateGrid from "./CandidateGrid";
+import UploadDrawer from "./UploadDrawer";
+import CharacterDrawer from "./CharacterDrawer";
+import "../styles/push.css";
+
+export default function PushPage() {
+  const candidates = useCandidates();
+  const characters = useCharacters();
+  const upload = useUpload();
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [characterOpen, setCharacterOpen] = useState(false);
+
+  return (
+    <div className="push-admin">
+      <header className="push-admin__header">
+        <div>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            角色图推送
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            今日 {candidates.candidates.length} 张候选，收藏后长期保留。
+          </Typography.Text>
+        </div>
+        <Space wrap>
+          <Button
+            onClick={() => void candidates.reload()}
+            loading={candidates.loading}
+          >
+            刷新
+          </Button>
+          <Button onClick={() => setCharacterOpen(true)}>角色管理</Button>
+          <Button type="primary" onClick={() => setUploadOpen(true)}>
+            上传图片
+          </Button>
+        </Space>
+      </header>
+
+      {candidates.error && (
+        <Alert type="error" message={candidates.error} showIcon />
+      )}
+
+      <CandidateGrid
+        candidates={candidates.candidates}
+        loading={candidates.loading}
+        pendingId={candidates.pendingId}
+        collectedIds={candidates.collectedIds}
+        onCollect={(candidate) => void candidates.collect(candidate)}
+      />
+
+      <UploadDrawer
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        characters={characters.characters}
+        uploading={upload.uploading}
+        progress={upload.progress}
+        uploaded={upload.uploaded}
+        onUpload={(characterId, files) => upload.upload(characterId, files)}
+        onDelete={(id) => upload.removeUploaded(id)}
+      />
+
+      <CharacterDrawer
+        open={characterOpen}
+        onClose={() => setCharacterOpen(false)}
+        characters={characters.characters}
+        loading={characters.loading}
+        saving={characters.saving}
+        pendingId={characters.pendingId}
+        onToggle={(character) => void characters.toggleEnabled(character)}
+        onSave={(editingId, payload) =>
+          characters.saveCharacter(editingId, payload)
+        }
+      />
+    </div>
+  );
+}

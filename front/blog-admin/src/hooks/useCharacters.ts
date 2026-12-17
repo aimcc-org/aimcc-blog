@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from "react";
+import { message } from "antd";
+import { pushService } from "@/services/push";
+import type { PushCharacter, PushCharacterPayload } from "@/types/push";
+
+/** 全部角色（含停用）的加载、启停和新增/编辑保存 */
+export function useCharacters() {
+  const [characters, setCharacters] = useState<PushCharacter[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await pushService.listCharacters();
+      setCharacters(data ?? []);
+    } catch (cause) {
+      message.error(
+        cause instanceof Error ? cause.message : "角色列表加载失败",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  /** 后端更新是整行覆盖，启停时也要把原字段一起带回 */
+  const toggleEnabled = useCallback(async (character: PushCharacter) => {
+    const nextEnabled = character.enabled === 1 ? 0 : 1;
+    setPendingId(character.id);
+    const payload: PushCharacterPayload = {
+      code: character.code,
+      name: character.name,
+      series: character.series ?? "",
+      searchTag: character.searchTag,
+      sort: character.sort,
+      enabled: nextEnabled,
+    };
+    try {
+      await pushService.updateCharacter(character.id, payload);
+      setCharacters((list) =>
+        list.map((item) =>
+          item.id === character.id ? { ...item, enabled: nextEnabled } : item,
+        ),
+      );
+      message.success(
+        nextEnabled === 1
+          ? `已启用：${character.name}`
+          : `已停用：${character.name}`,
+      );
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : "切换失败");
+    } finally {
+      setPendingId(null);
+    }
+  }, []);
+
+  /** editingId 为 null 是新增，否则是整体更新 */
+  const saveCharacter = useCallback(
+    async (editingId: number | null, payload: PushCharacterPayload) => {
+      setSaving(true);
+      try {
+        if (editingId === null) {
+          await pushService.createCharacter(payload);
+          message.success(`已新增角色：${payload.name}`);
+        } else {
+          await pushService.updateCharacter(editingId, payload);
+          message.success(`已更新角色：${payload.name}`);
+        }
+        await reload();
+        return true;
+      } catch (cause) {
+        message.error(cause instanceof Error ? cause.message : "保存失败");
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [reload],
+  );
+
+  return {
+    characters,
+    loading,
+    saving,
+    pendingId,
+    reload,
+    toggleEnabled,
+    saveCharacter,
+  };
+}

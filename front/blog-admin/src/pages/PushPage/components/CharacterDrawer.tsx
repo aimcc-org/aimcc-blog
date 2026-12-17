@@ -1,0 +1,99 @@
+import { Button, Drawer, Empty, Spin, Switch, Tag, Typography } from "antd";
+import { useState } from "react";
+import type { PushCharacter, PushCharacterPayload } from "@/types/push";
+import CharacterForm from "./CharacterForm";
+
+interface CharacterDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  characters: PushCharacter[];
+  loading: boolean;
+  saving: boolean;
+  pendingId: number | null;
+  onToggle: (character: PushCharacter) => void;
+  onSave: (
+    editingId: number | null,
+    payload: PushCharacterPayload,
+  ) => Promise<boolean>;
+}
+
+type FormTarget = PushCharacter | "new" | null;
+
+/** 角色管理抽屉：列表启停 + 新增/编辑表单（同一时刻只展开一个表单） */
+export default function CharacterDrawer({
+  open,
+  onClose,
+  characters,
+  loading,
+  saving,
+  pendingId,
+  onToggle,
+  onSave,
+}: CharacterDrawerProps) {
+  const [formTarget, setFormTarget] = useState<FormTarget>(null);
+
+  const editingCharacter =
+    formTarget && formTarget !== "new" ? formTarget : null;
+
+  return (
+    <Drawer
+      title="角色管理"
+      open={open}
+      onClose={onClose}
+      width={480}
+      extra={
+        formTarget === null ? (
+          <Button type="primary" onClick={() => setFormTarget("new")}>
+            新增角色
+          </Button>
+        ) : undefined
+      }
+    >
+      {formTarget !== null && (
+        <CharacterForm
+          key={editingCharacter?.id ?? "new"}
+          initial={editingCharacter}
+          saving={saving}
+          onSubmit={(payload) => onSave(editingCharacter?.id ?? null, payload)}
+          onCancel={() => setFormTarget(null)}
+        />
+      )}
+
+      {loading ? (
+        <div className="push-admin__state">
+          <Spin />
+        </div>
+      ) : characters.length === 0 ? (
+        <Empty description="还没有角色" />
+      ) : (
+        <ul className="push-character-list">
+          {characters.map((character) => (
+            <li className="push-character-item" key={character.id}>
+              <div className="push-character-item__info">
+                <div className="push-character-item__name">
+                  {character.name}
+                  {character.enabled !== 1 && <Tag>已停用</Tag>}
+                </div>
+                <Typography.Text type="secondary" ellipsis>
+                  {[character.series, character.code]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Typography.Text>
+              </div>
+              <div className="push-character-item__actions">
+                <Switch
+                  checked={character.enabled === 1}
+                  loading={pendingId === character.id}
+                  onChange={() => onToggle(character)}
+                />
+                <Button size="small" onClick={() => setFormTarget(character)}>
+                  编辑
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Drawer>
+  );
+}

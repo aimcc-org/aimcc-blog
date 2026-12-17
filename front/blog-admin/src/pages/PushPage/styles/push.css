@@ -1,0 +1,185 @@
+.push-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.push-admin__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.push-admin__state {
+  display: flex;
+  justify-content: center;
+  padding: 64px 0;
+}
+
+/* 候选瀑布流：保持原图比例，不裁切 */
+.push-grid {
+  column-count: 2;
+  column-gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .push-grid {
+    column-count: 3;
+  }
+}
+
+@media (min-width: 1200px) {
+  .push-grid {
+    column-count: 4;
+  }
+}
+
+.push-card {
+  break-inside: avoid;
+  margin: 0 0 12px;
+  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ant-color-bg-container, #fff);
+}
+
+.push-card__image {
+  display: block;
+  width: 100%;
+}
+
+.push-card__image img {
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+}
+
+.push-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.push-card__name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.push-card__title {
+  margin: 0 !important;
+  font-size: 13px;
+}
+
+.push-card__meta {
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary, #999);
+}
+
+.push-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.push-card__actions a {
+  font-size: 12px;
+}
+
+/* 抽屉内表单 */
+.push-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.push-form__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ant-color-text-secondary, #666);
+}
+
+.push-uploaded {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.push-uploaded__item {
+  position: relative;
+}
+
+.push-uploaded .ant-image {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.push-uploaded img {
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+}
+
+.push-uploaded__del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+/* 角色列表 */
+.push-character-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.push-character-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+
+.push-character-item__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.push-character-item__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.push-character-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.push-character-form {
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.push-character-form__switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

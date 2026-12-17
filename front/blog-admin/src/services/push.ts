@@ -1,0 +1,51 @@
+import { adminFetch } from "./request";
+import type {
+  PushCandidate,
+  PushCharacter,
+  PushCharacterPayload,
+  PushUploadedImage,
+} from "@/types/push";
+
+/**
+ * 推送域后台接口。路径前缀 /api/admin 由 adminFetch 补上，
+ * 图片地址是后端返回的完整 /api/admin/push/images/...，直接放进 <img src>。
+ */
+export const pushService = {
+  listCandidates: () => adminFetch<PushCandidate[]>("/push/candidates"),
+
+  collect: (candidateId: number) =>
+    adminFetch<number>(`/push/candidates/${candidateId}/collect`, {
+      method: "POST",
+      body: JSON.stringify({ note: "" }),
+    }),
+
+  listCharacters: () => adminFetch<PushCharacter[]>("/push/characters"),
+
+  createCharacter: (payload: PushCharacterPayload) =>
+    adminFetch<number>("/push/characters", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateCharacter: (id: number, payload: PushCharacterPayload) =>
+    adminFetch<void>(`/push/characters/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  uploadCollections: (characterId: number, files: File[]) => {
+    const form = new FormData();
+    form.append("characterId", String(characterId));
+    for (const file of files) {
+      form.append("files", file);
+    }
+    return adminFetch<PushUploadedImage[]>("/push/collections/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  /** 删除刚上传的收藏图：后端会同时删数据库记录和磁盘文件 */
+  deleteCollection: (id: number) =>
+    adminFetch<void>(`/push/collections/${id}`, { method: "DELETE" }),
+};

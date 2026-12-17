@@ -3,8 +3,12 @@ import { Button, Layout, Menu, Space } from "antd";
 
 import { blogUrl } from "@/config";
 import "../styles/layout.css";
+
+/** 生产构建 base 是 /admin/，本地 dev 是 /，菜单链接统一基于它拼接 */
+const baseUrl = import.meta.env.BASE_URL;
+
 export default function AdminLayout({
-  publish,
+  activeKey,
   busy,
   logout,
   children,
@@ -12,7 +16,7 @@ export default function AdminLayout({
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Layout.Header className="workspace-header">
-        <a className="workspace-brand" href="/">
+        <a className="workspace-brand" href={baseUrl}>
           <svg
             width="25"
             height="25"
@@ -31,10 +35,17 @@ export default function AdminLayout({
         <Menu
           mode="horizontal"
           className="workspace-menu"
-          selectedKeys={[publish ? "publish" : "home"]}
+          selectedKeys={[activeKey]}
           items={[
-            { key: "home", label: <a href="/">文章管理</a> },
-            { key: "publish", label: <a href="/publish/">发布文章</a> },
+            { key: "home", label: <a href={baseUrl}>文章管理</a> },
+            {
+              key: "publish",
+              label: <a href={`${baseUrl}publish/`}>发布文章</a>,
+            },
+            {
+              key: "push",
+              label: <a href={`${baseUrl}push/`}>推送管理</a>,
+            },
           ]}
         />
         <Space className="workspace-account">
