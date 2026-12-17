@@ -1,28 +1,24 @@
 import "./styles/collection-wall.less";
-import { useEffect, useRef, useState } from "react";
-import type { SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-/** 和推送页面共用同一个 token，登录过任意一个页面就不用再登 */
-const TOKEN_KEY = "aimcc_admin_token";
+/** 每页固定 20 条：图都是原图，一次拉太多会把带宽和浏览器连接打满 */
+const PAGE_SIZE = 20;
 
-/** 和 lib/api.ts 保持一致：线上走相对路径 /api，由前端 nginx 转给网关 */
-const apiBase =
-  import.meta.env.PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
-  (typeof window === "undefined" ? "" : "/api");
-
-/**
- * 临时验证用：只请求一页 10 条，确认「图片加载失败」是否由收藏总量过大导致。
- * 验证通过后这段会被删除，改成滚动到底再拉下一页。
- */
-const PAGE_SIZE = 10;
+/** 无限滚动最多累计加载的条数，超过后提示用角色缩小范围，避免 DOM 无限增长 */
+const MAX_LOADED = 1000;
 
 /** 标签上的「全部」不是真角色，用 0 占位 */
 const ALL_CHARACTERS = 0;
+
+const apiBase =
+  import.meta.env.PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
+  (typeof window === "undefined" ? "" : "/api");
 
 interface Collection {
   id: number;
   characterId: number;
   characterName: string;
+  series: string;
   title: string;
   artistName: string;
   imageUrl: string;
@@ -50,16 +46,7 @@ interface ApiResult<T> {
   data: T;
 }
 
-function readToken() {
-  return window.localStorage.getItem(TOKEN_KEY) ?? "";
-}
-
-async function callApi<T>(path: string, init: RequestInit) {
-  const response = await fetch(apiBase + path, init);
-  return (await response.json()) as ApiResult<T>;
-}
-
-/** 后端返回的图片地址带 /api 前缀，这里剥掉再拼一次，本地和线上都不会重复 */
+/** 后端返回的图片地址带 /api 前缀，这里剥掉再拼一次，避免重复 */
 function imageSource(imageUrl: string) {
   return apiBase + imageUrl.replace(/^\/api/, "");
 }
@@ -73,211 +60,198 @@ function formatTime(collectedAt: string) {
 }
 
 export default function CollectionWall() {
-  const [token, setToken] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
-  /** 标签区的搜索词，只筛标签本身，不影响已拉到的图 */
   const [tagQuery, setTagQuery] = useState("");
-  /** 当前选中的角色 id，ALL_CHARACTERS 表示不限角色 */
   const [activeId, setActiveId] = useState<number>(ALL_CHARACTERS);
+
   const [collections, setCollections] = useState<Collection[]>([]);
-  /** 后端返回的收藏总数，验证阶段用来确认数据没少，只是页面没全展示 */
-  const [totalCount, setTotalCount] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [hasMore, setHasMore] = useState(false);
+  const [reachedLimit, setReachedLimit] = useState(false);
 
-  /** 连续点标签时只认最后一次请求，避免旧结果覆盖新结果 */
-  const requestRef = useRef(0);
+  /** 大图预览当前下标，null 表示关闭 */
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
+  /** 连续切换角色时只认最后一次请求，避免旧结果覆盖新结果 */
+  const requestSeq = useRef(0);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const saved = readToken();
-    if (saved !== "") {
-      setToken(saved);
+    let ignored = false;
+
+    async function loadCharacters() {
+      try {
+        const response = await fetch(`${apiBase}/push/characters`);
+        const body = (await response.json()) as ApiResult<Character[]>;
+        if (ignored || body.code !== 200) {
+          return;
+        }
+        setCharacters(body.data ?? []);
+      } catch {
+        // 角色加载失败不阻塞看图，标签区留空即可
+      }
     }
+
+    void loadCharacters();
+    return () => {
+      ignored = true;
+    };
   }, []);
 
-  useEffect(() => {
-    if (token === "") {
-      return;
-    }
-    void loadCharacters(token);
-  }, [token]);
+  const loadPage = useCallback(
+    async (characterId: number, targetPage: number, replace: boolean) => {
+      const seq = requestSeq.current + 1;
+      requestSeq.current = seq;
+      setLoading(true);
+      setError("");
 
-  useEffect(() => {
-    if (token === "") {
-      return;
-    }
-    void loadCollections(token, activeId);
-  }, [token, activeId]);
-
-  function clearToken(reason: string) {
-    window.localStorage.removeItem(TOKEN_KEY);
-    setToken("");
-    setCharacters([]);
-    setCollections([]);
-    setTotalCount(0);
-    setError(reason);
-  }
-
-  async function handleLogin(event: SyntheticEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    try {
-      const result = await callApi<string>("/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-      if (result.code !== 200) {
-        setError(result.message);
-        return;
-      }
-      window.localStorage.setItem(TOKEN_KEY, result.data);
-      setPassword("");
-      setToken(result.data);
-    } catch {
-      setError("登录请求失败。");
-    }
-  }
-
-  async function loadCharacters(currentToken: string) {
-    try {
-      const result = await callApi<Character[]>("/admin/push/characters", {
-        headers: { satoken: currentToken },
-      });
-      if (result.code === 401) {
-        clearToken("登录已过期，请重新登录。");
-        return;
-      }
-      if (result.code !== 200) {
-        setError(result.message);
-        return;
-      }
-      setCharacters(result.data ?? []);
-    } catch {
-      setError("角色列表加载失败。");
-    }
-  }
-
-  async function loadCollections(currentToken: string, characterId: number) {
-    const current = requestRef.current + 1;
-    requestRef.current = current;
-    setLoading(true);
-    setError("");
-    try {
-      // 临时验证：只取第 1 页，不再翻页
-      const query = new URLSearchParams({
-        page: "1",
-        size: String(PAGE_SIZE),
-      });
-      if (characterId !== ALL_CHARACTERS) {
-        query.set("characterId", String(characterId));
-      }
-      const result = await callApi<PageResult<Collection>>(
-        `/admin/push/collections?${query.toString()}`,
-        { headers: { satoken: currentToken } }
-      );
-      if (result.code === 401) {
-        clearToken("登录已过期，请重新登录。");
-        return;
-      }
-      if (result.code !== 200) {
-        if (requestRef.current === current) {
-          setError(result.message);
+      try {
+        const query = new URLSearchParams({
+          page: String(targetPage),
+          size: String(PAGE_SIZE),
+        });
+        if (characterId !== ALL_CHARACTERS) {
+          query.set("characterId", String(characterId));
         }
-        return;
+
+        const response = await fetch(
+          `${apiBase}/push/collections?${query.toString()}`,
+        );
+        const body = (await response.json()) as ApiResult<
+          PageResult<Collection>
+        >;
+
+        if (seq !== requestSeq.current) {
+          return;
+        }
+        if (body.code !== 200) {
+          setError(body.message || "收藏列表加载失败");
+          return;
+        }
+
+        const records = body.data?.records ?? [];
+        setTotal(body.data?.total ?? 0);
+        setCollections((previous) =>
+          replace ? records : [...previous, ...records],
+        );
+        setPage(targetPage);
+
+        const loadedCount = targetPage * PAGE_SIZE;
+        const moreByPage = records.length === PAGE_SIZE;
+        const overLimit = loadedCount >= MAX_LOADED;
+        setReachedLimit(moreByPage && overLimit);
+        setHasMore(moreByPage && !overLimit);
+      } catch {
+        if (seq === requestSeq.current) {
+          setError("网络异常，收藏列表没有加载出来");
+        }
+      } finally {
+        if (seq === requestSeq.current) {
+          setLoading(false);
+        }
       }
-      const records = result.data?.records ?? [];
-      if (requestRef.current === current) {
-        setCollections(records);
-        setTotalCount(result.data?.total ?? 0);
-      }
-    } catch {
-      if (requestRef.current === current) {
-        setError("收藏列表加载失败，检查一下后端服务是否在线。");
-      }
-    } finally {
-      if (requestRef.current === current) {
-        setLoading(false);
+    },
+    [],
+  );
+
+  // 切换角色时回到第一页并清空旧列表
+  useEffect(() => {
+    setPreviewIndex(null);
+    void loadPage(activeId, 1, true);
+  }, [activeId, loadPage]);
+
+  const loadMore = useCallback(() => {
+    if (loading || !hasMore) {
+      return;
+    }
+    void loadPage(activeId, page + 1, false);
+  }, [loading, hasMore, activeId, page, loadPage]);
+
+  // 哨兵进入视口附近时自动加载下一页
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          loadMore();
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore]);
+
+  // 大图预览的键盘操作
+  useEffect(() => {
+    if (previewIndex === null) {
+      return;
+    }
+
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setPreviewIndex(null);
+      } else if (event.key === "ArrowRight") {
+        setPreviewIndex((current) => {
+          if (current === null) {
+            return current;
+          }
+          return Math.min(collections.length - 1, current + 1);
+        });
+      } else if (event.key === "ArrowLeft") {
+        setPreviewIndex((current) => {
+          if (current === null) {
+            return current;
+          }
+          return Math.max(0, current - 1);
+        });
       }
     }
-  }
 
-  /** 标签搜索：空关键字显示全部，否则按角色名、代号、作品模糊匹配 */
-  const tagKeyword = tagQuery.trim().toLowerCase();
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [previewIndex, collections.length]);
+
+  const keyword = tagQuery.trim().toLowerCase();
   const visibleCharacters = characters.filter((character) => {
-    if (tagKeyword === "") {
+    if (keyword === "") {
       return true;
     }
     return [character.name, character.code, character.series].some((value) =>
-      (value ?? "").toLowerCase().includes(tagKeyword)
+      (value ?? "").toLowerCase().includes(keyword),
     );
   });
 
-  if (token === "") {
-    return (
-      <section className="collection-wall">
-        <form className="collection-wall__login" onSubmit={handleLogin}>
-          <h1 className="collection-wall__title">收藏墙</h1>
-          <p className="collection-wall__hint">
-            和推送页面共用登录状态，登录过就不用再登。
-          </p>
-          <input
-            className="collection-wall__input"
-            placeholder="登录名"
-            value={username}
-            autoComplete="username"
-            onChange={(event) => setUsername(event.target.value)}
-          />
-          <input
-            className="collection-wall__input"
-            type="password"
-            placeholder="密码"
-            value={password}
-            autoComplete="current-password"
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <button className="collection-wall__submit" type="submit">
-            登录
-          </button>
-          {error && <p className="collection-wall__error">{error}</p>}
-        </form>
-      </section>
-    );
-  }
+  const previewItem =
+    previewIndex !== null ? collections[previewIndex] : undefined;
 
   return (
-    <section className="collection-wall">
-      <header className="collection-wall__header">
-        <h1 className="collection-wall__title">收藏墙</h1>
-        <span className="collection-wall__hint">
-          共 {totalCount} 张
-          {totalCount > collections.length
-            ? `（验证中，只显示最新 ${collections.length} 张）`
-            : ""}
-        </span>
+    <section className="cw">
+      <header className="cw__header">
+        <h1 className="cw__title">收藏墙</h1>
+        <span className="cw__count">{total} 张</span>
       </header>
 
-      <div className="collection-wall__tagbar">
+      <div className="cw__tagbar">
         <input
-          className="collection-wall__search"
+          className="cw__search"
           placeholder="搜索角色（名字 / 代号 / 作品）"
           value={tagQuery}
           onChange={(event) => setTagQuery(event.target.value)}
         />
-        <span className="collection-wall__hint">
-          {visibleCharacters.length} 个角色
-        </span>
       </div>
 
-      <div className="collection-wall__tags">
+      <div className="cw__tags">
         <button
           type="button"
           className={
-            activeId === ALL_CHARACTERS
-              ? "collection-wall__tag collection-wall__tag--on"
-              : "collection-wall__tag"
+            activeId === ALL_CHARACTERS ? "cw__tag cw__tag--on" : "cw__tag"
           }
           onClick={() => setActiveId(ALL_CHARACTERS)}
         >
@@ -288,9 +262,7 @@ export default function CollectionWall() {
             key={character.id}
             type="button"
             className={
-              activeId === character.id
-                ? "collection-wall__tag collection-wall__tag--on"
-                : "collection-wall__tag"
+              activeId === character.id ? "cw__tag cw__tag--on" : "cw__tag"
             }
             title={character.series}
             onClick={() => setActiveId(character.id)}
@@ -299,51 +271,124 @@ export default function CollectionWall() {
           </button>
         ))}
         {visibleCharacters.length === 0 && (
-          <span className="collection-wall__hint">没找到这个角色</span>
+          <span className="cw__hint">没找到这个角色</span>
         )}
       </div>
 
-      {error && <p className="collection-wall__error">{error}</p>}
-      {loading && <p className="collection-wall__hint">正在加载…</p>}
-      {!loading && collections.length === 0 && (
-        <p className="collection-wall__hint">这个角色还没有收藏的图。</p>
+      {error && <p className="cw__error">{error}</p>}
+
+      {!loading && collections.length === 0 && !error && (
+        <p className="cw__empty">这个角色还没有收藏的图。</p>
       )}
 
-      <div className="collection-wall__grid">
-        {collections.map((item) => (
-          <figure className="collection-wall__card" key={item.id}>
+      <div className="cw__grid">
+        {collections.map((item, index) => (
+          <figure
+            className="cw__card"
+            key={item.id}
+            onClick={() => setPreviewIndex(index)}
+          >
             <img
-              className="collection-wall__image"
+              className="cw__image"
               src={imageSource(item.imageUrl)}
               alt={item.title}
               loading="lazy"
+              decoding="async"
             />
-            <figcaption className="collection-wall__meta">
-              <span className="collection-wall__name">
+            {item.characterName && (
+              <figcaption className="cw__badge">
                 {item.characterName}
-              </span>
-              <span className="collection-wall__caption" title={item.title}>
-                {item.title}
-              </span>
-              <span className="collection-wall__sub">
-                {item.artistName}
-                {item.artistName && item.collectedAt ? " · " : ""}
-                {formatTime(item.collectedAt)}
-              </span>
-            </figcaption>
-            {item.pageUrl && (
-              <a
-                className="collection-wall__source"
-                href={item.pageUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                pixiv ↗
-              </a>
+              </figcaption>
             )}
           </figure>
         ))}
+
+        {loading &&
+          Array.from({ length: PAGE_SIZE }).map((_, index) => (
+            <div className="cw__skeleton" key={`skeleton-${index}`} />
+          ))}
       </div>
+
+      <div ref={sentinelRef} className="cw__sentinel" />
+
+      {reachedLimit && (
+        <p className="cw__hint">
+          已加载 {MAX_LOADED} 张，用上方角色标签缩小范围。
+        </p>
+      )}
+      {!hasMore && !loading && collections.length > 0 && !reachedLimit && (
+        <p className="cw__hint cw__end">已经到底啦</p>
+      )}
+
+      {previewItem && previewIndex !== null && (
+        <div
+          className="cw-viewer"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPreviewIndex(null)}
+        >
+          <button
+            type="button"
+            className="cw-viewer__close"
+            aria-label="关闭"
+            onClick={() => setPreviewIndex(null)}
+          >
+            ×
+          </button>
+
+          {previewIndex > 0 && (
+            <button
+              type="button"
+              className="cw-viewer__nav cw-viewer__nav--prev"
+              aria-label="上一张"
+              onClick={(event) => {
+                event.stopPropagation();
+                setPreviewIndex(previewIndex - 1);
+              }}
+            >
+              ‹
+            </button>
+          )}
+
+          <figure
+            className="cw-viewer__body"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <img
+              className="cw-viewer__image"
+              src={imageSource(previewItem.imageUrl)}
+              alt={previewItem.title}
+            />
+            <figcaption className="cw-viewer__meta">
+              <span>{previewItem.characterName}</span>
+              {previewItem.title && <span>{previewItem.title}</span>}
+              {previewItem.artistName && <span>{previewItem.artistName}</span>}
+              {previewItem.collectedAt && (
+                <span>{formatTime(previewItem.collectedAt)}</span>
+              )}
+              {previewItem.pageUrl && (
+                <a href={previewItem.pageUrl} target="_blank" rel="noreferrer">
+                  pixiv ↗
+                </a>
+              )}
+            </figcaption>
+          </figure>
+
+          {previewIndex < collections.length - 1 && (
+            <button
+              type="button"
+              className="cw-viewer__nav cw-viewer__nav--next"
+              aria-label="下一张"
+              onClick={(event) => {
+                event.stopPropagation();
+                setPreviewIndex(previewIndex + 1);
+              }}
+            >
+              ›
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
