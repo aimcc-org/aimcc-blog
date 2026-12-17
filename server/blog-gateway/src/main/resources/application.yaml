@@ -29,6 +29,13 @@ spring:
                 # 上传图一次最多 10 张、不限体积，手机网络下传大图超过 10 秒很正常，
                 # 这条路由单独放宽到 60 秒，不影响其他接口的 10 秒超时
                 response-timeout: 60000
+            # 推送域公开只读接口（收藏墙、启用角色）：同样固定到 B 机的 push 服务，免登录。
+            # 路径与 /api/admin/push/** 不重叠，order 只要早于内容域的 /api/** 兜底即可。
+            - id: push-public
+              uri: http://${PUSH_ADDRESS:localhost:8082}
+              order: -3
+              predicates:
+                - Path=/api/push/**
             # 内容域：博客公开接口 + 文章后台/登录接口都在这一个服务里，按 Eureka 名册负载均衡。
             # /api/admin/push/** 已被上面 order=-2 的路由抢走，不会落到这里。
             - id: content-api

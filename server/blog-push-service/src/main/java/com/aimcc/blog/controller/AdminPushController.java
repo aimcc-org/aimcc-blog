@@ -7,7 +7,6 @@ import com.aimcc.blog.dto.PushCollectionVO;
 import com.aimcc.blog.dto.PushedCheckRequest;
 import com.aimcc.blog.dto.PushedCheckVO;
 import com.aimcc.blog.service.PushService;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -24,10 +23,11 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 角色图推送接口：今日候选、收藏、收藏列表。
+ * 角色图推送管理接口：今日候选、收藏、上传、删除。
  *
- * 路径都在 /admin/push 下：网关把它们固定转发到 B 机的 admin，因为图片文件只存在 B 机。
- * 除了图片地址（/admin/push/images/**），这些接口都需要登录。
+ * 路径都在 /admin/push 下：网关把它们固定转发到 B 机的 push 服务，因为图片文件只存在 B 机。
+ * 除了图片地址（/admin/push/images/**）和抓图任务专用的只读接口，这些接口都需要登录。
+ * 收藏墙的公开只读列表在 {@link PublicPushController}。
  */
 @RestController
 @RequestMapping("/admin/push")
@@ -58,18 +58,6 @@ public class AdminPushController {
             note = request.getNote();
         }
         return ApiResult.ok(pushService.collect(id, note));
-    }
-
-    /** 收藏列表（分页）；characterId 可选，只看某个角色的收藏 */
-    @GetMapping("/collections")
-    public ApiResult<Page<PushCollectionVO>> collections(
-            @RequestParam(required = false) Long characterId,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        if (size > 100) {
-            size = 100;
-        }
-        return ApiResult.ok(pushService.listCollections(characterId, page, size));
     }
 
     /**
