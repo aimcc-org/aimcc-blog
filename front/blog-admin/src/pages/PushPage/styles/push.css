@@ -42,8 +42,8 @@
   background: var(--ant-color-bg-container, #fff);
 }
 
-/* 图片区域：宽高比由组件内联控制（加载前兜底、加载后切真实比例），
-   高度自适应、不裁切，点大图仍可看完整原图 */
+/* 图片区域：img 的 aspect-ratio 只在加载前占位；图片加载后浏览器按真实比例
+   显示，高度自适应、不裁切，外层框贴合图片，不会在下方留空白 */
 .push-card__media {
   overflow: hidden;
   background: var(--ant-color-fill-quaternary, #f5f5f5);
@@ -58,6 +58,7 @@
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 3 / 4;
 }
 
 .push-load-sentinel {

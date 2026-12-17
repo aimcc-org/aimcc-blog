@@ -14,9 +14,6 @@ const COLUMN_BREAKPOINTS: ReadonlyArray<{
 /** 窄屏（手机）默认两列 */
 const DEFAULT_COLUMN_COUNT = 2;
 
-/** 图片真实比例拿到前的兜底骨架比例，避免加载时高度为 0 */
-const FALLBACK_RATIO = "3 / 4";
-
 interface CandidateGridProps {
   candidates: PushCandidate[];
   loading: boolean;
@@ -60,26 +57,14 @@ function CandidateCard({
   pending,
   onCollect,
 }: CandidateCardProps) {
-  // 图片加载后用真实宽高比替换兜底比例，既不裁切画面，也不留固定框空白
-  const [ratio, setRatio] = useState<string | null>(null);
-
   return (
     <figure className="push-card">
-      <div
-        className="push-card__media"
-        style={{ aspectRatio: ratio ?? FALLBACK_RATIO }}
-      >
+      <div className="push-card__media">
         <Image
           className="push-card__image"
           src={candidate.imageUrl}
           alt={candidate.title}
           loading="lazy"
-          onLoad={(event) => {
-            const image = event.currentTarget;
-            if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-              setRatio(`${image.naturalWidth} / ${image.naturalHeight}`);
-            }
-          }}
         />
       </div>
       <figcaption className="push-card__body">
