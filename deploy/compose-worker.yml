@@ -1,14 +1,15 @@
 # ============================================================
 # B 机（阿里云轻量 2C2G，北京）专用编排
 #
-# 职责：跑 public 和 admin 各一个副本，A 机保持 public 1 副本 + admin 1 副本。
-#       目标是验证「跨机注册 + 网关跨机转发」，也是 A 机到期后迁小机型的前置演练。
+# 职责：跑 content 和 push 各一个副本。
+#       push 持有本地图片目录和抓取任务，是网关固定转发目标；
+#       content 注册进 Eureka，和 A 机 content 一起参与 lb 轮询。
 #
 # 使用方式：
 #   1. CI 会把本文件同步到 B 机的 /opt/blog-worker/docker-compose.yml
 #      （目录名决定 compose 项目名，改目录名会改项目名；本文件不定义数据卷，改名无副作用）
-#   2. cd /opt/blog-worker && docker compose pull public admin && docker compose up -d --remove-orphans public admin
-#      --remove-orphans 会顺手清掉服务名变更后留下的旧容器
+#   2. cd /opt/blog-worker && docker compose pull content push && docker compose up -d --remove-orphans content push
+#      --remove-orphans 会顺手清掉服务名变更后留下的旧容器（旧名 public/admin）
 #
 # 和 A 机的 deploy/compose-main.yml 的关键差异：
 #   1. 只跑两个业务服务：不跑 mysql / redis / eureka / gateway / nginx / migration
@@ -24,9 +25,9 @@
 # ============================================================
 
 services:
-  public:
-    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-public:latest
-    # 对外开 8081：供 A 机的网关访问。轻量服务器防火墙里只放行 A 机公网 IP
+  content:
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-content:latest
+    # 对外开 8081：供 A 机的网关经 Eureka 实例地址访问。轻量服务器防火墙只放行 A 机公网 IP
     ports:
       - "8081:8081"
     environment:
@@ -34,7 +35,7 @@ services:
       SPRING_DATASOURCE_URL: "jdbc:mysql://${SERVER_IP}:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
-      # ---------- Redis：A 机公网 ----------
+      # ---------- Redis：A 机公网（Sa-Token 会话与 A 机 content/push 共享） ----------
       SPRING_DATA_REDIS_HOST: "${SERVER_IP}"
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
@@ -55,9 +56,9 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  admin:
-    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-admin:latest
-    # 对外开 8082：同上，防火墙只放行 A 机公网 IP
+  push:
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push:latest
+    # 对外开 8082：A 机网关把 /api/admin/push/** 固定转发到 B_SERVER_IP:8082；防火墙只放行 A 机公网 IP
     ports:
       - "8082:8082"
     environment:
@@ -65,7 +66,7 @@ services:
       SPRING_DATASOURCE_URL: "jdbc:mysql://${SERVER_IP}:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
-      # ---------- Redis：A 机公网（登录态、缓存都在这，跨公网延迟比 public 更敏感） ----------
+      # ---------- Redis：A 机公网（读 content 签发的 Sa-Token 登录态） ----------
       SPRING_DATA_REDIS_HOST: "${SERVER_IP}"
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
@@ -74,7 +75,7 @@ services:
       EUREKA_INSTANCE_IP_ADDRESS: "${B_SERVER_IP}"
       EUREKA_INSTANCE_NON_SECURE_PORT: 8082
       # ---------- 角色图推送 ----------
-      # 图片文件存在本机，所以取图任务只在本机打开；A 机的 admin 没有这一行，任务不会加载
+      # 图片文件存在本机，所以取图任务只在本机打开
       PUSH_IMPORT_ENABLED: "true"
       # GitHub API 认证凭证，由部署 workflow 从 Actions Secret 注入
       PUSH_FETCH_GITHUB_TOKEN: "${PUSH_FETCH_GITHUB_TOKEN:-}"

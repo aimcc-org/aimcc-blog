@@ -1,10 +1,10 @@
 # ============================================================
-# 后端通用镜像：一个 Dockerfile 服务三个模块（gateway / public / admin）
+# 后端通用镜像：一个 Dockerfile 服务各可运行模块（gateway / content / push / migration / eureka）
 #
 # 构建上下文是 server/ 目录，用 MODULE 指定要打哪个模块的 jar：
 #   docker build -f docker/server/Dockerfile \
-#     --build-arg MODULE=blog-public-service \
-#     -t aimcc-blog-public:latest ./server
+#     --build-arg MODULE=blog-content-service \
+#     -t aimcc-blog-content:latest ./server
 #
 # MODULE 不传会直接构建失败（下面有校验），避免默默打出一个空镜像
 # PORT 只是镜像元信息，真正监听端口由各模块 application.yaml 的 server.port 决定
@@ -14,11 +14,11 @@ FROM eclipse-temurin:25-jre-alpine
 # 要打进去的模块目录名；blog-common 不产出可运行 jar，不能选它
 ARG MODULE
 
-# 声明端口：gateway 8080 / public 8081 / admin 8082
+# 声明端口：gateway 8080 / content 8081 / push 8082
 ARG PORT=8080
 
 # 没传 MODULE 就在构建层直接报错，而不是拷一个不存在的路径
-RUN test -n "$MODULE" || (echo "错误：必须传 --build-arg MODULE=blog-public-service|blog-admin-service|blog-gateway" && exit 1)
+RUN test -n "$MODULE" || (echo "错误：必须传 --build-arg MODULE=blog-content-service|blog-push-service|blog-gateway|..." && exit 1)
 
 WORKDIR /app
 

@@ -7,7 +7,7 @@
 | 仓库里的文件 | 落地到哪台机器 | 落地后的路径和文件名 |
 |---|---|---|
 | `deploy/compose-main.yml` | A 机：阿里云 ECS（杭州），入口 + 数据库 + 全栈 | `/opt/blog-compose/docker-compose.yml` |
-| `deploy/compose-worker.yml` | B 机：阿里云轻量（北京），只跑 public 副本 | `/opt/blog-worker/docker-compose.yml` |
+| `deploy/compose-worker.yml` | B 机：阿里云轻量（北京），跑 content + push（图片与抓取任务在 push） | `/opt/blog-worker/docker-compose.yml` |
 | `deploy/compose-local.yml` | 本地 Mac，开发用 | 不用动，在仓库根执行 |
 
 ## 为什么仓库里要改名，落地时必须叫 `docker-compose.yml`
@@ -45,5 +45,6 @@ scp deploy/compose-worker.yml root@<B 机 IP>:/opt/blog-worker/docker-compose.ym
   SERVER_IP=127.0.0.1 B_SERVER_IP=127.0.0.1 docker compose -f deploy/compose-worker.yml config -q
   ```
 - `SERVER_IP`（A 机）、`B_SERVER_IP`（B 机）不是写死在文件里的：部署时由 `.github/workflows/deploy.yml` 从 GitHub Secrets 取出，随 SSH 命令 `export` 给远端 shell。换机器只改 Secrets，这两份文件不用动
-- 改了 A 机的端口映射或数据卷，CI 只会重建 `eureka gateway public admin`，**mysql / redis 需要手动 `docker compose up -d mysql redis`** 才生效（手动执行时同样要先 `export SERVER_IP=... B_SERVER_IP=...`）
-- 数据卷名已在 `compose-main.yml` 末尾写死为 `blog-compose_blog-mysql-data`，改目录名不会挂到空卷
+- 改了 A 机的端口映射或数据卷，CI 只会重建 `migration eureka gateway content`，**mysql / redis 需要手动 `docker compose up -d mysql redis`** 才生效（手动执行时同样要先 `export SERVER_IP=... B_SERVER_IP=...`）
+- 推送域 `push` 只在 B 机编排，A 机网关通过 `PUSH_ADDRESS=${B_SERVER_IP}:8082` 固定转发；B 机编排变更走 `compose-worker.yml`
+- 数据卷名已在 `compose-main.yml` 末尾写死为 `blog-mysql-data`，改目录名不会挂到空卷

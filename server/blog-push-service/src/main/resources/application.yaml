@@ -1,0 +1,83 @@
+server:
+  # 角色图推送服务端口（内容域服务是 8081）
+  port: 8082
+  servlet:
+    # 与内容域服务保持同一个 context-path，网关只需要按路径前缀分流
+    context-path: /api
+
+spring:
+  application:
+    name: blog-push-service
+  servlet:
+    multipart:
+      # 自己上传图片进收藏表：不限体积（-1 = 不限制），只限张数，由业务代码拦 10 张。
+      # 默认是单张 1MB / 整个请求 10MB，不放开的话原图很容易被拒
+      max-file-size: -1
+      max-request-size: -1
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: ${REDIS_PASSWORD:}
+  datasource:
+    # 默认值面向本地开发：直连本机 MySQL 3306
+    # 容器内由 SPRING_DATASOURCE_URL 覆盖成 jdbc:mysql://mysql:3306/...
+    url: jdbc:mysql://localhost:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: ${DB_USERNAME:blog}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 5000
+      max-lifetime: 1800000
+
+mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
+
+# 角色图推送：取图任务的配置。默认关闭，只有负责存图片的那台机器在部署配置里打开
+push:
+  import:
+    enabled: ${PUSH_IMPORT_ENABLED:false}
+    image-dir: ${IMAGE_DIR:/data/images}
+    repo: aimcc-org/aimcc-blog
+    candidate-ttl-days: 7
+  fetch-trigger:
+    cron: ${PUSH_FETCH_TRIGGER_CRON:0 30 6,10,17 * * *}
+    github-token: ${PUSH_FETCH_GITHUB_TOKEN:}
+    repo: aimcc-org/aimcc-blog
+    workflow: ${PUSH_FETCH_WORKFLOW:character-fetch.yml}
+    ref: ${PUSH_FETCH_GITHUB_REF:main}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只暴露 health，实际地址 = context-path(/api) + /actuator/health
+        # compose 的 healthcheck 靠它判断「能接请求了没有」
+        include: health
+  endpoint:
+    health:
+      # 只回 UP / DOWN，不把 db、redis 的细节暴露出去
+      show-details: never
+
+springdoc:
+  api-docs:
+    # 推送域接口本身都在 /admin/push/** 下；文档路径保持 /admin 前缀，直连本端口访问：
+    # http://localhost:8082/api/admin/swagger-ui.html
+    # 生产环境用 SPRINGDOC_ENABLED=false 关掉，避免把管理接口暴露出去
+    path: /admin/v3/api-docs
+    enabled: ${SPRINGDOC_ENABLED:true}
+  swagger-ui:
+    path: /admin/swagger-ui.html
+    enabled: ${SPRINGDOC_ENABLED:true}
+
+
+eureka:
+  client:
+    service-url:
+      # 注册中心地址；容器里由 EUREKA_URL 注入服务名，本机跑 jar 默认 localhost
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    # 用容器 IP 注册而不是主机名：容器主机名是随机 ID，别的容器未必解析得到
+    prefer-ip-address: true

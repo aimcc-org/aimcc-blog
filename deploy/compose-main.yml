@@ -12,11 +12,11 @@
 #      门禁在安全组，不在这里）；其余服务只走容器网络
 #   3. 全部加 restart: unless-stopped，服务器重启后容器自动拉起
 #
-# 三个后端的分工：
+# 后端的分工（按业务域拆分后）：
 #   gateway 8080  唯一入口，按路径前缀分流
-#   public  8081  /api/** 读接口，可多副本
-#   admin   8082  /api/admin/** 写接口 + 登录，只有 1 个副本
-#   migration     一次性迁移任务，跑完退出，public / admin 等它成功后才启动
+#   content 8081  内容域：/api/** 公开读接口 + /api/admin/articles、登录等写接口，可多副本
+#   push    8082  推送域：/api/admin/push/**，只跑在 B 机（图片在 B 机磁盘），本文件不定义
+#   migration     一次性迁移任务，跑完退出，content 等它成功后才启动
 #
 # 落地要求：目录必须是 /opt/blog-compose、文件名必须是 docker-compose.yml。
 # 项目名取自目录名，数据卷名带项目名前缀；卷名已在文件末尾写死，所以目录改名
@@ -26,7 +26,7 @@ services:
   mysql:
     image: mysql:8
     container_name: blog-mysql
-    # 对外开放 3306：B 机（北京轻量）上的 public 副本要跨公网查库
+    # 对外开放 3306：B 机（北京轻量）上的 content / push 要跨公网查库
     # 真正的门禁在安全组：只放行 B 机公网 IP，绑定 0.0.0.0 不会直接裸露给全网
     ports:
       - "3306:3306"
@@ -52,7 +52,7 @@ services:
       - "6379:6379"
     command: redis-server --requirepass root1234
     healthcheck:
-      # public / admin 的依赖条件是 service_healthy，被依赖的服务就必须自己配 healthcheck，
+      # content 的依赖条件是 service_healthy，被依赖的服务就必须自己配 healthcheck，
       # 否则 compose 在 up 阶段直接报 "has no healthcheck configured" 并终止部署
       test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "root1234", "ping"]
       interval: 5s
@@ -66,7 +66,7 @@ services:
   # 单独一个服务：网关发版重启不会连带注册中心一起消失
   eureka:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-eureka:latest
-    # 对外开放 8761：B 机上的 public 要注册进来、也要拉取名册
+    # 对外开放 8761：B 机上的 content / push 要注册进来、也要拉取名册
     # 名册页面会泄露内网 IP 结构，所以来源必须限定成 B 机 IP
     ports:
       - "8761:8761"
@@ -80,7 +80,7 @@ services:
     restart: unless-stopped
 
   # ---------- 数据库迁移：一次性任务 ----------
-  # 镜像跑完即退（Exited 0），不常驻、不占端口；public / admin 依赖它成功退出后才启动
+  # 镜像跑完即退（Exited 0），不常驻、不占端口；content 依赖它成功退出后才启动
   migration:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-migration:latest
     restart: "no"
@@ -92,14 +92,14 @@ services:
       mysql:
         condition: service_healthy
 
-  # ---------- 公开服务 ----------
-  public:
-    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-public:latest
-    # 不能写 container_name：副本必须由 compose 自动命名（blog-compose-public-1 / -2），
+  # ---------- 内容域服务（公开读 + 文章后台 + 登录） ----------
+  content:
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-content:latest
+    # 不能写 container_name：副本必须由 compose 自动命名（blog-compose-content-1 / -2），
     # 写死了第二个副本会报 Conflict. The container name "..." is already in use
     # 副本数写在这里而不是靠命令行 --scale：
-    # CI 的 up -d public 不带 --scale，会把副本数收敛回这里的值
-    # 先 1 副本：2 核 4G 机器上 5 个 JVM 会贴着内存上限跑，同机多副本也不解决什么
+    # CI 的 up -d content 不带 --scale，会把副本数收敛回这里的值
+    # 先 1 副本：2 核 4G 机器上多个 JVM 会贴着内存上限跑，同机多副本也不解决什么
     # 以后有多台机器或升配了再改回 2
     deploy:
       replicas: 1
@@ -112,7 +112,7 @@ services:
       REDIS_PASSWORD: root1234
       # 注册中心地址（容器内网络）
       EUREKA_URL: "http://eureka:8761/eureka"
-      # 生产环境关闭接口文档，避免暴露 admin 的写接口
+      # 生产环境关闭接口文档，避免暴露后台写接口
       SPRINGDOC_ENABLED: "false"
     healthcheck:
       # 探 actuator：HTTP 200 才算健康，含 db / redis 检查，代表「能接请求」而不只是「进程活着」
@@ -133,43 +133,8 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  # ---------- 管理服务 ----------
-  admin:
-    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-admin:latest
-    # 迁移已移出，本服务不再持有 Flyway 锁，理论上可多副本；先保持 1
-    deploy:
-      replicas: 1
-    environment:
-      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
-      DB_USERNAME: blog
-      DB_PASSWORD: root1234
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      REDIS_PASSWORD: root1234
-      # 注册中心地址（容器内网络）
-      EUREKA_URL: "http://eureka:8761/eureka"
-      # GitHub API 认证凭证，由部署 workflow 从 Actions Secret 注入
-      PUSH_FETCH_GITHUB_TOKEN: "${PUSH_FETCH_GITHUB_TOKEN:-}"
-      # 生产环境关闭接口文档，避免暴露 admin 的写接口
-      SPRINGDOC_ENABLED: "false"
-    healthcheck:
-      # 探 actuator：HTTP 200 才算健康，含 db / redis 检查，代表「能接请求」而不只是「进程活着」
-      test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8082/api/actuator/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-    depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
-      eureka:
-        condition: service_healthy
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      migration:
-        condition: service_completed_successfully
-    restart: unless-stopped
+  # 推送域（push）不在 A 机编排：图片文件和抓取任务都固定在 B 机，
+  # 网关通过 PUSH_ADDRESS=${B_SERVER_IP}:8082 直连 B 机的 push 容器，见下方 gateway。
 
   # ---------- 网关 ----------
   gateway:
@@ -178,11 +143,11 @@ services:
     deploy:
       replicas: 1
     environment:
-      # 后端地址不再写死：网关按 lb://服务名 到这里查实例列表
+      # 内容域地址不写死：网关按 lb://blog-content-service 到 Eureka 查实例列表（A/B 两机都注册）
       EUREKA_URL: "http://eureka:8761/eureka"
-      # 角色图推送的固定转发目标：图片文件只在 B 机，推送相关的请求不参与轮询，直接发给 B 机的 admin
+      # 推送域固定转发目标：图片文件只在 B 机，/api/admin/push/** 不参与轮询，直接发给 B 机的 push
       # 值由部署 workflow 通过 SSH 传入（见 .github/workflows/deploy.yml）
-      WORKER_ADMIN_ADDRESS: "${B_SERVER_IP}:8082"
+      PUSH_ADDRESS: "${B_SERVER_IP}:8082"
     healthcheck:
       # 网关没有 context-path，health 在根路径
       test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8080/actuator/health"]
@@ -191,12 +156,11 @@ services:
       retries: 6
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
+      # 注册中心没起来就没有名册，内容域地址无从查起。
+      # 不依赖 B 机的 push：它是跨机地址，compose 无法探活，B 机发布短暂不可用时不影响 A 机网关启动。
       eureka:
         condition: service_healthy
-      public:
-        condition: service_healthy
-      admin:
+      content:
         condition: service_healthy
     restart: unless-stopped
 

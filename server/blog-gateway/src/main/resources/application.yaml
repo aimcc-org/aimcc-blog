@@ -5,25 +5,23 @@ spring:
   application:
     name: blog-gateway
   # 上传图片不限体积，只限数量（后端校验一次最多 10 张）。
-  # 网关本身不解析 multipart，请求体是流式转给 admin 的，所以这里不用配缓冲上限；
+  # 网关本身不解析 multipart，请求体是流式转给 push 服务的，所以这里不用配缓冲上限；
   # 注意 Boot 4 里已经没有 spring.codec.max-in-memory-size 了，别再往这加（写了也不生效）
   cloud:
     gateway:
       server:
         webflux:
-          # 后端都是本机进程；以后进容器改成服务名（http://blog-public-service:8081）
+          # 后端都是本机进程；进容器后走 Eureka 服务名（lb://）
           httpclient:
             connect-timeout: 3000
             response-timeout: 10s
-          # 后端地址不再写死某一个实例，而是写「服务名」：
-          #   lb:// 后面的名字 = 后端 spring.application.name，Eureka 名册里的 key
-          # 网关每次转发时从本地缓存的实例列表里挑一个，多个副本自然被轮流使用
           routes:
-            # 角色图推送：图片文件只存在 B 机，所以推送相关的请求必须固定交给 B 机的 admin，
-            # 不能参与下面的轮询。order 比 admin-api 更小，才能优先匹配到这条
-            # （地址形如 47.94.110.198:8082，由 WORKER_ADMIN_ADDRESS 注入；本机跑 jar 默认连本机的 admin）
-            - id: admin-push-api
-              uri: http://${WORKER_ADMIN_ADDRESS:localhost:8082}
+            # 角色图推送：图片文件只存在跑推送任务的那台机器（B 机），所以 /api/admin/push/**
+            # 必须固定直连该机器的 push 服务，不能参与 lb 轮询。
+            # order 更小，优先于下面的内容域路由匹配。
+            # 地址形如 47.94.110.198:8082，由 PUSH_ADDRESS 注入；本机跑 jar 默认连本机 8082。
+            - id: push-api
+              uri: http://${PUSH_ADDRESS:localhost:8082}
               order: -2
               predicates:
                 - Path=/api/admin/push/**
@@ -31,15 +29,10 @@ spring:
                 # 上传图一次最多 10 张、不限体积，手机网络下传大图超过 10 秒很正常，
                 # 这条路由单独放宽到 60 秒，不影响其他接口的 10 秒超时
                 response-timeout: 60000
-            # 管理路由必须排在前面：/api/admin/** 同时命中下面那条 /api/**
-            # 用 order 显式压到最优先，不依赖 YAML 书写顺序
-            - id: admin-api
-              uri: lb://blog-admin-service
-              order: -1
-              predicates:
-                - Path=/api/admin/**
-            - id: public-api
-              uri: lb://blog-public-service
+            # 内容域：博客公开接口 + 文章后台/登录接口都在这一个服务里，按 Eureka 名册负载均衡。
+            # /api/admin/push/** 已被上面 order=-2 的路由抢走，不会落到这里。
+            - id: content-api
+              uri: lb://blog-content-service
               order: 0
               predicates:
                 - Path=/api/**

@@ -10,8 +10,8 @@ env:
   # 拆成多个仓库而不是一个镜像多个 tag：各服务可以独立发布、独立回滚
   # migration 是一次性迁移任务，跑完即退；eureka 是注册中心，常驻但不转发流量
   IMAGE_GATEWAY: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-gateway
-  IMAGE_PUBLIC: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-public
-  IMAGE_ADMIN: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-admin
+  IMAGE_CONTENT: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-content
+  IMAGE_PUSH: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push
   IMAGE_MIGRATION: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-migration
   # 注册中心：Eureka Server，保存服务名单，不参与请求转发
   IMAGE_EUREKA: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-eureka
@@ -68,8 +68,8 @@ jobs:
               ./server
           }
           build_image blog-gateway "$IMAGE_GATEWAY"
-          build_image blog-public-service "$IMAGE_PUBLIC"
-          build_image blog-admin-service "$IMAGE_ADMIN"
+          build_image blog-content-service "$IMAGE_CONTENT"
+          build_image blog-push-service "$IMAGE_PUSH"
           # 迁移镜像体积很小（只有 Flyway + 驱动 + SQL），但它必须比业务镜像先跑
           build_image blog-migration "$IMAGE_MIGRATION"
           # 注册中心：网关和业务服务都依赖它，必须先于它们启动
@@ -97,7 +97,7 @@ jobs:
             echo "::error::推送 ${image}:${tag} 连续 5 次失败"
             return 1
           }
-          for image in "$IMAGE_GATEWAY" "$IMAGE_PUBLIC" "$IMAGE_ADMIN" "$IMAGE_MIGRATION" "$IMAGE_EUREKA"; do
+          for image in "$IMAGE_GATEWAY" "$IMAGE_CONTENT" "$IMAGE_PUSH" "$IMAGE_MIGRATION" "$IMAGE_EUREKA"; do
             push_with_retry "$image" latest
             push_with_retry "$image" "${GITHUB_SHA}"
           done
@@ -195,12 +195,10 @@ jobs:
           scp deploy/compose-main.yml root@${{ secrets.SERVER_IP }}:/opt/blog-compose/docker-compose.yml.new
           ssh root@${{ secrets.SERVER_IP }} "cd /opt/blog-compose && export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }} && cp docker-compose.yml docker-compose.yml.bak && mv docker-compose.yml.new docker-compose.yml && docker compose config -q && echo 'compose 配置校验通过'"
 
-      # 后端部署：让服务器从 ACR 拉最新镜像，然后重建后端服务
-      # - pull / up 都显式点名 eureka gateway public admin：mysql / redis / nginx 不动
-      # - eureka 必须带上：它的镜像是新仓库，不拉就起不来
-      # - --remove-orphans 清掉改名前的旧 server 容器（服务名从 server 拆成三个后
-      #   旧容器就是「孤儿」，留着会占端口和内存）
-      # - 顺序有依赖：gateway 依赖 public / admin 先起来，compose 会按 depends_on 排
+      # 后端部署：让 A 机从 ACR 拉最新镜像，然后重建内容域与网关
+      # - pull / up 显式点名 migration eureka gateway content：mysql / redis / nginx 不动
+      # - 推送域(push)只在 B 机编排，A 机不跑；--remove-orphans 会清掉 A 机旧的 admin 容器
+      # - 顺序有依赖：gateway 依赖 content 先起来，compose 会按 depends_on 排
       - name: Deploy backend
         env:
           PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
@@ -211,14 +209,14 @@ jobs:
             export SERVER_IP=${{ secrets.SERVER_IP }}
             export B_SERVER_IP=${{ secrets.B_SERVER_IP }}
             cd /opt/blog-compose
-            docker compose pull migration eureka gateway public admin
-            docker compose up -d --remove-orphans eureka gateway public admin
+            docker compose pull migration eureka gateway content
+            docker compose up -d --remove-orphans migration eureka gateway content
           '
 
       # ============================================================
-      # B 机（北京轻量）：public + admin 各一个副本
+      # B 机（北京轻量）：content + push 各一个副本
       # ============================================================
-      # 位置放在 A 机后端之后：先让 A 的 public 和网关就绪，再让 B 的 admin 跟上
+      # 位置放在 A 机后端之后：先让 A 的 content 和网关就绪，再让 B 的两个服务跟上
       - name: Sync worker compose
         run: |
           scp deploy/compose-worker.yml root@${{ secrets.B_SERVER_IP }}:/opt/blog-worker/docker-compose.yml.new
@@ -240,8 +238,8 @@ jobs:
             export SERVER_IP=${{ secrets.SERVER_IP }}
             export B_SERVER_IP=${{ secrets.B_SERVER_IP }}
             cd /opt/blog-worker
-            docker compose pull public admin
-            docker compose up -d --remove-orphans public admin
+            docker compose pull content push
+            docker compose up -d --remove-orphans content push
           '
 
       # 部署后验一次真实健康：health 里含 db / redis 检查，
@@ -250,8 +248,8 @@ jobs:
         run: |
           # 2G 内存的机器起 Spring Boot 要 40 秒上下，up -d 刚返回时容器还没就绪，
           # 这里重试 20 次、每次间隔 5 秒，最长等 100 秒
-          # 两个服务都要验：public 走 8081，admin 走 8082
-          ssh root@${{ secrets.B_SERVER_IP }} 'export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }}; for i in $(seq 1 20); do p=$(curl -sf --max-time 10 http://127.0.0.1:8081/api/actuator/health >/dev/null && echo ok); a=$(curl -sf --max-time 10 http://127.0.0.1:8082/api/actuator/health >/dev/null && echo ok); if [ -n "$p" ] && [ -n "$a" ]; then echo "B 机 public + admin 健康（第 $i 次探测）"; exit 0; fi; sleep 5; done; echo "B 机 public/admin 100 秒内未全部就绪"; docker compose -f /opt/blog-worker/docker-compose.yml ps; docker compose -f /opt/blog-worker/docker-compose.yml logs --tail=30 public admin; exit 1'
+          # 两个服务都要验：content 走 8081，push 走 8082
+          ssh root@${{ secrets.B_SERVER_IP }} 'export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }}; for i in $(seq 1 20); do c=$(curl -sf --max-time 10 http://127.0.0.1:8081/api/actuator/health >/dev/null && echo ok); p=$(curl -sf --max-time 10 http://127.0.0.1:8082/api/actuator/health >/dev/null && echo ok); if [ -n "$c" ] && [ -n "$p" ]; then echo "B 机 content + push 健康（第 $i 次探测）"; exit 0; fi; sleep 5; done; echo "B 机 content/push 100 秒内未全部就绪"; docker compose -f /opt/blog-worker/docker-compose.yml ps; docker compose -f /opt/blog-worker/docker-compose.yml logs --tail=30 content push; exit 1'
 
       # 前端部署：不再 scp 静态文件，改成「拉新镜像 + 重建 nginx 容器」
       # - 静态文件已经打进镜像里，服务器上不再需要 /var/www/blog

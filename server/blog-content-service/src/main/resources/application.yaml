@@ -1,0 +1,64 @@
+server:
+  # 内容域服务端口（角色图推送服务是 8082）
+  port: 8081
+  servlet:
+    # 所有接口统一挂在 /api 下，网关转发时路径可以原样透传
+    context-path: /api
+
+spring:
+  application:
+    name: blog-content-service
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: ${REDIS_PASSWORD:}
+  datasource:
+    # 默认值面向本地开发：直连本机 MySQL 3306
+    # 容器内由 SPRING_DATASOURCE_URL 覆盖成 jdbc:mysql://mysql:3306/...
+    url: jdbc:mysql://localhost:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: ${DB_USERNAME:blog}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      connection-timeout: 5000
+      max-lifetime: 1800000
+  # 本服务不执行 Flyway：迁移由独立的 blog-migration 一次性任务负责，避免多个进程抢着建表
+
+mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只暴露 health，实际地址 = context-path(/api) + /actuator/health
+        # compose 的 healthcheck 靠它判断「能接请求了没有」
+        include: health
+  endpoint:
+    health:
+      # 只回 UP / DOWN，不把 db、redis 的细节暴露出去
+      show-details: never
+
+springdoc:
+  api-docs:
+    # 内容域同时包含公开接口与 /admin/articles、/admin/login 等后台接口，在同一份文档里分组展示
+    # 生产环境用 SPRINGDOC_ENABLED=false 关掉
+    enabled: ${SPRINGDOC_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
+
+# Sa-Token 会话存 Redis（sa-token-redis-jackson），与 push 服务共享；
+# token 名称沿用默认的 satoken，前端请求头也叫这个名字，无需额外配置。
+
+
+eureka:
+  client:
+    service-url:
+      # 注册中心地址；容器里由 EUREKA_URL 注入服务名，本机跑 jar 默认 localhost
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    # 用容器 IP 注册而不是主机名：容器主机名是随机 ID，别的容器未必解析得到
+    prefer-ip-address: true

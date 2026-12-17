@@ -16,12 +16,12 @@
     <!-- 父工程只做版本管理和模块聚合，本身不产出 jar -->
     <packaging>pom</packaging>
     <name>server-parent</name>
-    <description>aimcc-blog 后端：公开服务 + 管理服务</description>
+    <description>aimcc-blog 后端：内容域服务 + 角色图推送域服务</description>
 
     <modules>
         <module>blog-common</module>
-        <module>blog-public-service</module>
-        <module>blog-admin-service</module>
+        <module>blog-content-service</module>
+        <module>blog-push-service</module>
         <module>blog-gateway</module>
         <!-- 注册中心：基础设施角色，独立进程，不参与请求转发 -->
         <module>blog-eureka</module>
