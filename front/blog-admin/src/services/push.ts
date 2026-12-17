@@ -3,6 +3,7 @@ import type {
   PushCandidate,
   PushCharacter,
   PushCharacterPayload,
+  PushPageResult,
   PushUploadedImage,
 } from "@/types/push";
 
@@ -11,7 +12,10 @@ import type {
  * 图片地址是后端返回的完整 /api/admin/push/images/...，直接放进 <img src>。
  */
 export const pushService = {
-  listCandidates: () => adminFetch<PushCandidate[]>("/push/candidates"),
+  listCandidates: (page: number, size: number) =>
+    adminFetch<PushPageResult<PushCandidate>>(
+      `/push/candidates?page=${page}&size=${size}`,
+    ),
 
   collect: (candidateId: number) =>
     adminFetch<number>(`/push/candidates/${candidateId}/collect`, {

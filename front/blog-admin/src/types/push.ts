@@ -12,6 +12,14 @@ export interface PushCandidate {
   pushDate: string;
 }
 
+/** 后端 MyBatis-Plus 分页返回结构 */
+export interface PushPageResult<T> {
+  records: T[];
+  total: number;
+  current: number;
+  size: number;
+}
+
 export interface PushCharacter {
   id: number;
   code: string;

@@ -24,7 +24,7 @@ export default function PushPage() {
             角色图推送
           </Typography.Title>
           <Typography.Text type="secondary">
-            今日 {candidates.candidates.length} 张候选，收藏后长期保留。
+            今日 {candidates.total} 张候选，收藏后长期保留。
           </Typography.Text>
         </div>
         <Space wrap>
@@ -48,9 +48,12 @@ export default function PushPage() {
       <CandidateGrid
         candidates={candidates.candidates}
         loading={candidates.loading}
+        loadingMore={candidates.loadingMore}
+        hasMore={candidates.hasMore}
         pendingId={candidates.pendingId}
         collectedIds={candidates.collectedIds}
         onCollect={(candidate) => void candidates.collect(candidate)}
+        onLoadMore={() => void candidates.loadMore()}
       />
 
       <UploadDrawer

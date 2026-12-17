@@ -45,15 +45,33 @@
   background: var(--ant-color-bg-container, #fff);
 }
 
+/* 统一 4:5 画框并裁切：图片加载前就占位，避免逐张撑开导致瀑布流重排跳动；
+   点大图仍可看完整原图 */
 .push-card__image {
   display: block;
   width: 100%;
+  aspect-ratio: 4 / 5;
+  background: var(--ant-color-fill-quaternary, #f5f5f5);
 }
 
 .push-card__image img {
   width: 100%;
-  height: auto;
+  height: 100%;
   object-fit: cover;
+}
+
+.push-load-sentinel {
+  height: 1px;
+}
+
+.push-load-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 0 8px;
+  font-size: 13px;
+  color: var(--ant-color-text-tertiary, #999);
 }
 
 .push-card__body {
