@@ -15,7 +15,10 @@ export default defineConfig(({ command, mode }) => {
       port: 4322,
       proxy: {
         "/api": {
-          target: env.API_PROXY_TARGET ?? "http://localhost:8080",
+          target:
+            process.env.API_PROXY_TARGET ??
+            env.API_PROXY_TARGET ??
+            "http://localhost:8080",
           changeOrigin: true,
         },
       },
