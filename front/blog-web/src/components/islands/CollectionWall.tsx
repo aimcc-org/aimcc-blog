@@ -10,8 +10,11 @@ const apiBase =
   import.meta.env.PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
   (typeof window === "undefined" ? "" : "/api");
 
-/** 接口单页最多 100 条，页面不分页，一次拉满就够用 */
-const PAGE_SIZE = 100;
+/**
+ * 临时验证用：只请求一页 10 条，确认「图片加载失败」是否由收藏总量过大导致。
+ * 验证通过后这段会被删除，改成滚动到底再拉下一页。
+ */
+const PAGE_SIZE = 10;
 
 /** 标签上的「全部」不是真角色，用 0 占位 */
 const ALL_CHARACTERS = 0;
@@ -79,6 +82,8 @@ export default function CollectionWall() {
   /** 当前选中的角色 id，ALL_CHARACTERS 表示不限角色 */
   const [activeId, setActiveId] = useState<number>(ALL_CHARACTERS);
   const [collections, setCollections] = useState<Collection[]>([]);
+  /** 后端返回的收藏总数，验证阶段用来确认数据没少，只是页面没全展示 */
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -111,6 +116,7 @@ export default function CollectionWall() {
     setToken("");
     setCharacters([]);
     setCollections([]);
+    setTotalCount(0);
     setError(reason);
   }
 
@@ -160,40 +166,32 @@ export default function CollectionWall() {
     setLoading(true);
     setError("");
     try {
-      const collected: Collection[] = [];
-      let page = 1;
-      // 接口是分页的，这里翻到底拼成一整份，页面上不出现翻页控件
-      while (true) {
-        const query = new URLSearchParams({
-          page: String(page),
-          size: String(PAGE_SIZE),
-        });
-        if (characterId !== ALL_CHARACTERS) {
-          query.set("characterId", String(characterId));
-        }
-        const result = await callApi<PageResult<Collection>>(
-          `/admin/push/collections?${query.toString()}`,
-          { headers: { satoken: currentToken } }
-        );
-        if (result.code === 401) {
-          clearToken("登录已过期，请重新登录。");
-          return;
-        }
-        if (result.code !== 200) {
-          if (requestRef.current === current) {
-            setError(result.message);
-          }
-          return;
-        }
-        const records = result.data?.records ?? [];
-        collected.push(...records);
-        if (records.length < PAGE_SIZE) {
-          break;
-        }
-        page += 1;
+      // 临时验证：只取第 1 页，不再翻页
+      const query = new URLSearchParams({
+        page: "1",
+        size: String(PAGE_SIZE),
+      });
+      if (characterId !== ALL_CHARACTERS) {
+        query.set("characterId", String(characterId));
       }
+      const result = await callApi<PageResult<Collection>>(
+        `/admin/push/collections?${query.toString()}`,
+        { headers: { satoken: currentToken } }
+      );
+      if (result.code === 401) {
+        clearToken("登录已过期，请重新登录。");
+        return;
+      }
+      if (result.code !== 200) {
+        if (requestRef.current === current) {
+          setError(result.message);
+        }
+        return;
+      }
+      const records = result.data?.records ?? [];
       if (requestRef.current === current) {
-        setCollections(collected);
+        setCollections(records);
+        setTotalCount(result.data?.total ?? 0);
       }
     } catch {
       if (requestRef.current === current) {
@@ -254,7 +252,10 @@ export default function CollectionWall() {
       <header className="collection-wall__header">
         <h1 className="collection-wall__title">收藏墙</h1>
         <span className="collection-wall__hint">
-          共 {collections.length} 张
+          共 {totalCount} 张
+          {totalCount > collections.length
+            ? `（验证中，只显示最新 ${collections.length} 张）`
+            : ""}
         </span>
       </header>
 
