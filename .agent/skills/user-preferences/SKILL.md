@@ -16,7 +16,7 @@
 
 ## 技术约定
 
-- Spring Boot 版本 4.1.1，给配置/异常类必须按此版本，不给旧版本写法
+- Spring Boot 版本 4.2.0，给配置/异常类必须按此版本，不给旧版本写法
 - 代码风格：避免链式调用，用显式循环 + 分步中间变量
 - VO 字段恒 private，访问靠 getter/setter
 - Controller 注入用 final + @RequiredArgsConstructor

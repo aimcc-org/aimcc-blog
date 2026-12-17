@@ -1,6 +1,6 @@
 # Server
 
-Spring Boot 4.1.1 + JDK 25 + MyBatis-Plus + MySQL + Flyway + Sa-Token + Redis
+Spring Boot 4.2.0 + JDK 25 + MyBatis-Plus + MySQL + Flyway + Sa-Token + Redis
 
 ## 本地启动
 
