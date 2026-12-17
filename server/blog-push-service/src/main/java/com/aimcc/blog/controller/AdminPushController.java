@@ -7,6 +7,7 @@ import com.aimcc.blog.dto.PushCollectionVO;
 import com.aimcc.blog.dto.PushedCheckRequest;
 import com.aimcc.blog.dto.PushedCheckVO;
 import com.aimcc.blog.service.PushService;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -36,12 +37,17 @@ public class AdminPushController {
 
     private final PushService pushService;
 
-    /** 某一天的候选图（还没收藏也没过期的）；不传 date 就是今天 */
+    /** 某一天的候选图（还没收藏也没过期的），按页返回；不传 date 就是今天 */
     @GetMapping("/candidates")
-    public ApiResult<List<PushCandidateVO>> candidates(
+    public ApiResult<Page<PushCandidateVO>> candidates(
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return ApiResult.ok(pushService.listCandidates(date));
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        if (size > 100) {
+            size = 100;
+        }
+        return ApiResult.ok(pushService.listCandidates(date, page, size));
     }
 
     /** 批量查询哪些 Pixiv 作品已推送过；供 GitHub 抓图任务过滤历史作品 */

@@ -18,9 +18,10 @@ import java.util.List;
 public interface PushService {
 
     /**
-     * 查询某一天还没处理的候选图；date 为 null 时指今天（北京时间）
+     * 查询某一天还没处理的候选图，按批次/ id 排序后内存分页；
+     * date 为 null 时指今天（北京时间）。
      */
-    List<PushCandidateVO> listCandidates(LocalDate date);
+    Page<PushCandidateVO> listCandidates(LocalDate date, int page, int size);
 
     /**
      * 批量查询已推送过的 Pixiv 作品；空列表直接返回空结果，不访问数据库。

@@ -95,7 +95,7 @@ public class PushServiceImpl implements PushService {
     private final PushImportProperties pushImportProperties;
 
     @Override
-    public List<PushCandidateVO> listCandidates(LocalDate date) {
+    public Page<PushCandidateVO> listCandidates(LocalDate date, int page, int size) {
         LocalDate pushDate = date;
         if (pushDate == null) {
             pushDate = LocalDate.now(ZONE);
@@ -110,14 +110,25 @@ public class PushServiceImpl implements PushService {
                 .reversed()
                 .thenComparing(PushCandidate::getId));
 
+        // 排序依赖图片路径里的批次，没法直接下推 SQL，当天数据量也不大，先在内存里分页
+        int total = candidates.size();
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.max(size, 1);
+        int fromIndex = Math.min((safePage - 1) * safeSize, total);
+        int toIndex = Math.min(fromIndex + safeSize, total);
+        List<PushCandidate> pageCandidates = candidates.subList(fromIndex, toIndex);
+
         Map<Long, PushCharacter> characterById = loadCharacterById();
 
         List<PushCandidateVO> voList = new ArrayList<>();
-        for (PushCandidate candidate : candidates) {
+        for (PushCandidate candidate : pageCandidates) {
             PushCharacter character = characterById.get(candidate.getCharacterId());
             voList.add(toCandidateVO(candidate, character));
         }
-        return voList;
+
+        Page<PushCandidateVO> result = new Page<>(safePage, safeSize, total);
+        result.setRecords(voList);
+        return result;
     }
 
     @Override
