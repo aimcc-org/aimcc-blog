@@ -18,46 +18,46 @@
   padding: 64px 0;
 }
 
-/* 候选瀑布流：保持原图比例，不裁切 */
+/* 候选瀑布流：定列 flex，列数由容器宽度计算；
+   追加只在列尾插入，不像 CSS 多列那样重新平衡导致旧卡片换列 */
 .push-grid {
-  column-count: 2;
-  column-gap: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-@media (min-width: 768px) {
-  .push-grid {
-    column-count: 3;
-  }
-}
-
-@media (min-width: 1200px) {
-  .push-grid {
-    column-count: 4;
-  }
+.push-grid__column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .push-card {
-  break-inside: avoid;
-  margin: 0 0 12px;
+  margin: 0;
   border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
   border-radius: 10px;
   overflow: hidden;
   background: var(--ant-color-bg-container, #fff);
 }
 
-/* 统一 4:5 画框并裁切：图片加载前就占位，避免逐张撑开导致瀑布流重排跳动；
-   点大图仍可看完整原图 */
-.push-card__image {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 5;
+/* 图片区域：宽高比由组件内联控制（加载前兜底、加载后切真实比例），
+   高度自适应、不裁切，点大图仍可看完整原图 */
+.push-card__media {
+  overflow: hidden;
   background: var(--ant-color-fill-quaternary, #f5f5f5);
 }
 
-.push-card__image img {
+.push-card__image {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+}
+
+.push-card__image img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .push-load-sentinel {
