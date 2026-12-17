@@ -1,5 +1,5 @@
 import "./styles/collection-wall.less";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /** 每页固定 20 条：图都是原图，一次拉太多会把带宽和浏览器连接打满 */
 const PAGE_SIZE = 20;
@@ -9,6 +9,20 @@ const MAX_LOADED = 1000;
 
 /** 标签上的「全部」不是真角色，用 0 占位 */
 const ALL_CHARACTERS = 0;
+
+/** 列数断点按瀑布流容器宽度划分；收藏墙卡片更密，宽屏最多 5 列。
+ *  阈值由旧视口断点 640/1024/1440 扣除 .cw 左右各 16px 内边距换算 */
+const COLUMN_BREAKPOINTS: ReadonlyArray<{
+  minWidth: number;
+  columns: number;
+}> = [
+  { minWidth: 1408, columns: 5 },
+  { minWidth: 992, columns: 4 },
+  { minWidth: 608, columns: 3 },
+];
+
+/** 窄屏（手机）默认两列 */
+const DEFAULT_COLUMN_COUNT = 2;
 
 const apiBase =
   import.meta.env.PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
@@ -59,6 +73,52 @@ function formatTime(collectedAt: string) {
   return collectedAt.replace("T", " ").slice(0, 16);
 }
 
+/** 根据容器宽度计算列数：宽屏 5/4 列、中屏 3 列、手机 2 列 */
+function computeColumnCount(width: number): number {
+  for (const breakpoint of COLUMN_BREAKPOINTS) {
+    if (width >= breakpoint.minWidth) {
+      return breakpoint.columns;
+    }
+  }
+  return DEFAULT_COLUMN_COUNT;
+}
+
+/** 按顺序轮询把槽位固定分到各列；只依赖下标，追加数据时旧卡片不会换列 */
+function distributeToColumns<T>(items: T[], columnCount: number): T[][] {
+  const columns: T[][] = Array.from({ length: columnCount }, () => []);
+  items.forEach((item, index) => {
+    columns[index % columnCount].push(item);
+  });
+  return columns;
+}
+
+/** 网格槽位：真实收藏卡或加载骨架，统一参与定列分发 */
+type GridSlot =
+  | { kind: "item"; key: string; item: Collection; index: number }
+  | { kind: "skeleton"; key: string };
+
+interface CollectionCardProps {
+  item: Collection;
+  onOpen: () => void;
+}
+
+function CollectionCard({ item, onOpen }: CollectionCardProps) {
+  return (
+    <figure className="cw__card" onClick={onOpen}>
+      <img
+        className="cw__image"
+        src={imageSource(item.imageUrl)}
+        alt={item.title}
+        loading="lazy"
+        decoding="async"
+      />
+      {item.characterName && (
+        <figcaption className="cw__badge">{item.characterName}</figcaption>
+      )}
+    </figure>
+  );
+}
+
 export default function CollectionWall() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [tagQuery, setTagQuery] = useState("");
@@ -78,6 +138,8 @@ export default function CollectionWall() {
   /** 连续切换角色时只认最后一次请求，避免旧结果覆盖新结果 */
   const requestSeq = useRef(0);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [columnCount, setColumnCount] = useState(DEFAULT_COLUMN_COUNT);
 
   useEffect(() => {
     let ignored = false;
@@ -218,6 +280,47 @@ export default function CollectionWall() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [previewIndex, collections.length]);
 
+  // 列数跟随网格容器实际宽度（窗口缩放、布局变化都会触发）
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) {
+      return;
+    }
+    const update = () => setColumnCount(computeColumnCount(grid.clientWidth));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
+
+  // 真实卡片后接加载骨架，统一按顺序定列；追加页时旧卡片下标不变，不会跨列移动
+  const slots = useMemo<GridSlot[]>(() => {
+    const nextSlots: GridSlot[] = collections.map((item, index) => ({
+      kind: "item",
+      key: `item-${item.id}`,
+      item,
+      index,
+    }));
+    if (loading) {
+      for (
+        let skeletonIndex = 0;
+        skeletonIndex < PAGE_SIZE;
+        skeletonIndex += 1
+      ) {
+        nextSlots.push({
+          kind: "skeleton",
+          key: `skeleton-${skeletonIndex}`,
+        });
+      }
+    }
+    return nextSlots;
+  }, [collections, loading]);
+
+  const columns = useMemo(
+    () => distributeToColumns(slots, columnCount),
+    [slots, columnCount],
+  );
+
   const keyword = tagQuery.trim().toLowerCase();
   const visibleCharacters = characters.filter((character) => {
     if (keyword === "") {
@@ -281,32 +384,23 @@ export default function CollectionWall() {
         <p className="cw__empty">这个角色还没有收藏的图。</p>
       )}
 
-      <div className="cw__grid">
-        {collections.map((item, index) => (
-          <figure
-            className="cw__card"
-            key={item.id}
-            onClick={() => setPreviewIndex(index)}
-          >
-            <img
-              className="cw__image"
-              src={imageSource(item.imageUrl)}
-              alt={item.title}
-              loading="lazy"
-              decoding="async"
-            />
-            {item.characterName && (
-              <figcaption className="cw__badge">
-                {item.characterName}
-              </figcaption>
-            )}
-          </figure>
+      <div className="cw__grid" ref={gridRef}>
+        {columns.map((column, columnIndex) => (
+          <div className="cw__column" key={columnIndex}>
+            {column.map((slot) => {
+              if (slot.kind === "skeleton") {
+                return <div className="cw__skeleton" key={slot.key} />;
+              }
+              return (
+                <CollectionCard
+                  key={slot.key}
+                  item={slot.item}
+                  onOpen={() => setPreviewIndex(slot.index)}
+                />
+              );
+            })}
+          </div>
         ))}
-
-        {loading &&
-          Array.from({ length: PAGE_SIZE }).map((_, index) => (
-            <div className="cw__skeleton" key={`skeleton-${index}`} />
-          ))}
       </div>
 
       <div ref={sentinelRef} className="cw__sentinel" />

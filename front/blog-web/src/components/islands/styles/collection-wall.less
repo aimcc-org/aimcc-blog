@@ -109,34 +109,24 @@
   color: var(--color-muted);
 }
 
-/* 瀑布流：CSS 多列，图片保持原始比例不裁切 */
+/* 瀑布流：JS 按列固定分发，flex 列布局，追加数据时旧卡片不重新分片 */
 .cw__grid {
-  column-count: 2;
-  column-gap: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-@media (min-width: 640px) {
-  .cw__grid {
-    column-count: 3;
-  }
-}
-
-@media (min-width: 1024px) {
-  .cw__grid {
-    column-count: 4;
-  }
-}
-
-@media (min-width: 1440px) {
-  .cw__grid {
-    column-count: 5;
-  }
+.cw__column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .cw__card {
   position: relative;
-  break-inside: avoid;
-  margin: 0 0 8px;
+  margin: 0;
   border-radius: 8px;
   overflow: hidden;
   background: var(--color-pixel);
@@ -147,6 +137,8 @@
   display: block;
   width: 100%;
   height: auto;
+  /* 仅在图片加载前按 3/4 占位；加载后浏览器改用图片真实比例，不留白、不裁切 */
+  aspect-ratio: 3 / 4;
   transition: transform var(--transition-base);
 }
 
@@ -172,8 +164,6 @@
 }
 
 .cw__skeleton {
-  break-inside: avoid;
-  margin-bottom: 8px;
   aspect-ratio: 3 / 4;
   border-radius: 8px;
   background: var(--color-pixel);
