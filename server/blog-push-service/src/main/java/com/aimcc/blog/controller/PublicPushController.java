@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 推送域公开只读接口：收藏墙列表和启用角色清单。
+ * 推送域公开只读接口：收藏墙列表和角色清单（含停用，供筛选历史收藏）。
  *
  * <p>路径在 /push 下，不匹配 Sa-Token 拦截器的 /admin/** 规则，未登录也能访问。
  * 所有写操作（收藏、上传、删除、角色增改）仍留在 /admin/push 下，必须登录。
@@ -40,9 +40,14 @@ public class PublicPushController {
         return ApiResult.ok(pushService.listCollections(characterId, page, size));
     }
 
-    /** 启用中的角色清单，供收藏墙筛选标签使用 */
+    /**
+     * 收藏墙筛选标签用的角色清单：返回全部角色（含停用）。
+     *
+     * <p>停用只是不再参与抓图，历史收藏仍要能在墙上按角色筛选；
+     * 抓图任务专用的「仅启用」清单是 /admin/push/characters/public，不能共用。
+     */
     @GetMapping("/characters")
     public ApiResult<List<PushCharacterVO>> characters() {
-        return ApiResult.ok(pushService.listEnabledCharacters());
+        return ApiResult.ok(pushService.listCharacters());
     }
 }
