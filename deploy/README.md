@@ -44,7 +44,7 @@ scp deploy/compose-main.yml root@<服务器 IP>:/opt/blog/docker-compose.yml
   ```
 - 编排里**没有需要注入的 IP 变量**：所有服务按 compose 服务名互访
   （`mysql:3306`、`redis:6379`、`content:8081`、`push:8082`）。
-  换机器只改 GitHub Secrets 里的 `SERVER_IP` 和 `SSH_PRIVATE_KEY`，这个文件不用动
+  换机器只改 GitHub Secrets 里的 `SERVER_IP` 和 `SSH_PRIVATE_KEY_B64`（私钥的 base64 单行版），这个文件不用动
 - 对外只开 80。mysql / redis / content / push / gateway 都不映射端口，
   需要直连排查时用 `docker compose exec` 或临时 `docker compose port`
 - `/data/images` 是宿主机目录，挂给 `push`。**不要在编排里删掉这个挂载**，否则图片会写进容器层，部署一次全丢

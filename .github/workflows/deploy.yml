@@ -168,14 +168,33 @@ jobs:
       #
       # 依赖的 Secrets：
       #   SERVER_IP        唯一在用的那台机器的公网 IP
-      #   SSH_PRIVATE_KEY  这台机器的 root 私钥（原始 PEM，不要 base64）
+      #   SSH_PRIVATE_KEY_B64  这台机器的 root 私钥的 base64 单行版
+      #                        （多行私钥直接粘进 Secret 会丢换行，必坏）
       # 换机器只改这两个值，workflow 不用动。
-      # 双机时代遗留的 B_SERVER_IP / B_SSH_PRIVATE_KEY 已经用不到，留着无害，想清理可以删。
+      # 旧的 SSH_PRIVATE_KEY（多行原文写法）已经废弃，可以删掉；
+      # 双机时代的 B_SERVER_IP / B_SSH_PRIVATE_KEY 同理。
 
+      # 私钥用 base64 单行传递，不用多行文本：
+      # GitHub Secret 保存多行内容时，粘贴过程很容易吞掉换行，
+      # ssh-add 读到的就是一段坏数据，直接报 "error in libcrypto"。
+      # base64 是一行字符串，不存在换行被破坏的可能。
+      # 本地生成方式：base64 -i ~/.ssh/b_deploy | tr -d '\n'
       - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.10.0
-        with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+        env:
+          SSH_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh
+          printf '%s' "$SSH_KEY_B64" | base64 -d > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # 先把格式问题暴露在这一步：解出来的不是合法私钥就直接失败，
+          # 省得跑到部署那一步才报一个看不懂的 ssh 错误
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
+          # 不走 ssh-agent：同一个 job 里 HOME 不变，写进 config 后
+          # 后面所有 ssh / scp 都自动用这把钥匙
+          printf 'Host *\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+          echo "私钥已加载：$(ssh-keygen -lf ~/.ssh/deploy_key | awk '{print $2}')"
 
       - name: Add server to known hosts
         run: |
