@@ -16,11 +16,7 @@
 
     <dependencies>
 
-        <!-- 注册中心客户端：启动时把自己登记到 Eureka，并每隔 30 秒刷新一次别人名单 -->
-        <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
-        </dependency>
+        <!-- 不引注册中心：网关一直按 PUSH_ADDRESS 固定直连本服务，名册从未被消费过 -->
         <dependency>
             <groupId>com.aimcc</groupId>
             <artifactId>blog-common</artifactId>

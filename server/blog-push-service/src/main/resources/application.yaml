@@ -42,7 +42,7 @@ push:
     image-dir: ${IMAGE_DIR:/data/images}
     repo: aimcc-org/aimcc-blog
     candidate-ttl-days: 7
-  # 历史图片宽高一次性回填：默认关闭，只有 B 机 one-shot 回填容器用环境变量打开。
+  # 历史图片宽高一次性回填：默认关闭，只由 compose 里的 backfill one-shot 容器用环境变量打开。
   # apply=false 时只扫描统计不写库，确认报告后再用 PUSH_BACKFILL_APPLY=true 正式更新。
   backfill:
     enabled: ${PUSH_BACKFILL_ENABLED:false}
@@ -77,13 +77,3 @@ springdoc:
   swagger-ui:
     path: /admin/swagger-ui.html
     enabled: ${SPRINGDOC_ENABLED:true}
-
-
-eureka:
-  client:
-    service-url:
-      # 注册中心地址；容器里由 EUREKA_URL 注入服务名，本机跑 jar 默认 localhost
-      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
-  instance:
-    # 用容器 IP 注册而不是主机名：容器主机名是随机 ID，别的容器未必解析得到
-    prefer-ip-address: true

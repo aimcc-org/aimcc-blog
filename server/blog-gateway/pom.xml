@@ -16,11 +16,8 @@
 
     <dependencies>
 
-        <!-- 注册中心客户端：启动时把自己登记到 Eureka，并每隔 30 秒刷新一次别人名单 -->
-        <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
-        </dependency>
+        <!-- 不引注册中心：内容域是单副本，路由直接写死容器服务名（CONTENT_ADDRESS），
+             副本变多时改 application.yaml 里的地址即可，不需要服务发现 -->
         <dependency>
             <groupId>com.aimcc</groupId>
             <artifactId>blog-common</artifactId>

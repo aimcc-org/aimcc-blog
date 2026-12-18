@@ -1,5 +1,5 @@
 # ============================================================
-# 后端通用镜像：一个 Dockerfile 服务各可运行模块（gateway / content / push / migration / eureka）
+# 后端通用镜像：一个 Dockerfile 服务各可运行模块（gateway / content / push / migration）
 #
 # 构建上下文是 server/ 目录，用 MODULE 指定要打哪个模块的 jar：
 #   docker build -f docker/server/Dockerfile \

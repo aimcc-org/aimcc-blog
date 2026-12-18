@@ -11,15 +11,16 @@ spring:
     gateway:
       server:
         webflux:
-          # 后端都是本机进程；进容器后走 Eureka 服务名（lb://）
+          # 后端都是本机容器；路由直接写死容器服务名 / IP，不经服务发现
           httpclient:
             connect-timeout: 3000
             response-timeout: 10s
           routes:
-            # 角色图推送：图片文件只存在跑推送任务的那台机器（B 机），所以 /api/admin/push/**
-            # 必须固定直连该机器的 push 服务，不能参与 lb 轮询。
+            # 角色图推送：图片文件只在跑推送任务的机器上一份，所以 /api/admin/push/**
+            # 必须固定指向那台机器的 push 服务，不能参与 lb 轮询。
             # order 更小，优先于下面的内容域路由匹配。
-            # 地址形如 47.94.110.198:8082，由 PUSH_ADDRESS 注入；本机跑 jar 默认连本机 8082。
+            # 地址由 PUSH_ADDRESS 注入：单机部署时是同机容器 push:8082；
+            # 本机直接跑 jar 时默认连 localhost:8082。
             - id: push-api
               uri: http://${PUSH_ADDRESS:localhost:8082}
               order: -2
@@ -29,17 +30,18 @@ spring:
                 # 上传图一次最多 10 张、不限体积，手机网络下传大图超过 10 秒很正常，
                 # 这条路由单独放宽到 60 秒，不影响其他接口的 10 秒超时
                 response-timeout: 60000
-            # 推送域公开只读接口（收藏墙、启用角色）：同样固定到 B 机的 push 服务，免登录。
+            # 推送域公开只读接口（收藏墙、角色清单含停用角色）：同样固定到 push 服务，免登录。
             # 路径与 /api/admin/push/** 不重叠，order 只要早于内容域的 /api/** 兜底即可。
             - id: push-public
               uri: http://${PUSH_ADDRESS:localhost:8082}
               order: -3
               predicates:
                 - Path=/api/push/**
-            # 内容域：博客公开接口 + 文章后台/登录接口都在这一个服务里，按 Eureka 名册负载均衡。
+            # 内容域：博客公开接口 + 文章后台/登录接口都在这一个服务里，按固定地址直连。
+            # 不用注册中心：容器里由 CONTENT_ADDRESS 注入服务名 content:8081，本机跑 jar 默认连本机。
             # /api/admin/push/** 已被上面 order=-2 的路由抢走，不会落到这里。
             - id: content-api
-              uri: lb://blog-content-service
+              uri: http://${CONTENT_ADDRESS:localhost:8081}
               order: 0
               predicates:
                 - Path=/api/**
@@ -49,12 +51,3 @@ management:
     web:
       exposure:
         include: health,info
-
-eureka:
-  client:
-    service-url:
-      # 注册中心地址；容器里由 EUREKA_URL 注入服务名，本机跑 jar 默认 localhost
-      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
-  instance:
-    # 用 IP 注册：网关要直连后端实例的 IP，主机名在容器网络里不一定能解析
-    prefer-ip-address: true
