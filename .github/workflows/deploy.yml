@@ -8,13 +8,11 @@ on:
 env:
   # 后端每个可运行模块各一个 ACR 仓库（不含 :tag），构建和推送都要拼它
   # 拆成多个仓库而不是一个镜像多个 tag：各服务可以独立发布、独立回滚
-  # migration 是一次性迁移任务，跑完即退；eureka 是注册中心，常驻但不转发流量
+  # migration 是一次性迁移任务，跑完即退
   IMAGE_GATEWAY: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-gateway
   IMAGE_CONTENT: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-content
   IMAGE_PUSH: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push
   IMAGE_MIGRATION: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-migration
-  # 注册中心：Eureka Server，保存服务名单，不参与请求转发
-  IMAGE_EUREKA: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-eureka
   # 前端镜像：nginx + 打进镜像的静态文件
   FRONT_IMAGE: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-nginx
 
@@ -72,8 +70,6 @@ jobs:
           build_image blog-push-service "$IMAGE_PUSH"
           # 迁移镜像体积很小（只有 Flyway + 驱动 + SQL），但它必须比业务镜像先跑
           build_image blog-migration "$IMAGE_MIGRATION"
-          # 注册中心：网关和业务服务都依赖它，必须先于它们启动
-          build_image blog-eureka "$IMAGE_EUREKA"
 
       # 跨境推送到阿里云 ACR 时，单个大层（基础镜像约 170MB）容易在传输中被掐断，
       # 报 "use of closed network connection"。docker push 已成功上传的层会被跳过，
@@ -97,7 +93,7 @@ jobs:
             echo "::error::推送 ${image}:${tag} 连续 5 次失败"
             return 1
           }
-          for image in "$IMAGE_GATEWAY" "$IMAGE_CONTENT" "$IMAGE_PUSH" "$IMAGE_MIGRATION" "$IMAGE_EUREKA"; do
+          for image in "$IMAGE_GATEWAY" "$IMAGE_CONTENT" "$IMAGE_PUSH" "$IMAGE_MIGRATION"; do
             push_with_retry "$image" latest
             push_with_retry "$image" "${GITHUB_SHA}"
           done
@@ -165,96 +161,92 @@ jobs:
           push_with_retry "${GITHUB_SHA}"
 
       # ============================================================
-      # 部署到服务器
+      # 部署到服务器（单机）
       # ============================================================
+      # 2026-12-18 起 A/B 双机合并成一台：入口 + 数据库 + content + push + gateway。
+      # 所以这里不再分「A 机那半段、B 机那半段」，只有一套目标。
+      #
+      # 依赖的 Secrets：
+      #   SERVER_IP        唯一在用的那台机器的公网 IP
+      #   SSH_PRIVATE_KEY  这台机器的 root 私钥（原始 PEM，不要 base64）
+      # 换机器只改这两个值，workflow 不用动。
+      # 双机时代遗留的 B_SERVER_IP / B_SSH_PRIVATE_KEY 已经用不到，留着无害，想清理可以删。
 
-      # 两台机器的私钥一起交给 ssh-agent，和 A 机的处理方式完全一致
       - name: Setup SSH
         uses: webfactory/ssh-agent@v0.10.0
         with:
-          ssh-private-key: |
-            ${{ secrets.SSH_PRIVATE_KEY }}
-            ${{ secrets.B_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      - name: Add servers to known hosts
+      - name: Add server to known hosts
         run: |
+          mkdir -p ~/.ssh
           ssh-keyscan -H ${{ secrets.SERVER_IP }} >> ~/.ssh/known_hosts
-          ssh-keyscan -H ${{ secrets.B_SERVER_IP }} >> ~/.ssh/known_hosts
 
-      # 同步 compose 配置：让服务器上的 /opt/blog-compose/docker-compose.yml
-      # 永远等于仓库里的 deploy/compose-main.yml，避免手工改服务器造成配置漂移
-      # 服务器上必须落成默认文件名 docker-compose.yml，否则 `docker compose up`
-      # 找不到文件；仓库里之所以另起名，是为了和本地那份、B 机那份区分开
+      # 同步 compose 配置：让服务器上的 /opt/blog/docker-compose.yml
+      # 永远等于仓库里的 deploy/compose-main.yml，避免手工改服务器造成配置漂移。
+      # 服务器上必须落成默认文件名 docker-compose.yml，否则 `docker compose up` 找不到文件；
+      # 仓库里另起名字只是为了和本地那份、双机时代那两份区分开。
       # 顺序是「先传临时文件 → 备份旧的 → 替换 → 校验语法」，
-      # 任何一步失败都不会破坏正在运行的那份配置
-      # compose 里的 SERVER_IP / B_SERVER_IP 是占位符，值是「执行 docker compose
-      # 那一刻的环境变量」，SSH 不会自动把 runner 的环境带过去，所以每条远端命令
-      # 都要先 export。传错或漏传的表现是地址变成空值（jdbc:mysql://:3306）。
+      # 任何一步失败都不会破坏正在运行的那份配置。
+      #
+      # 这里没有需要 export 的变量了：单机编排里所有服务都按 compose 服务名互访，
+      # 不再有 ${SERVER_IP} / ${B_SERVER_IP} 这类占位符
       - name: Sync compose file
         run: |
-          scp deploy/compose-main.yml root@${{ secrets.SERVER_IP }}:/opt/blog-compose/docker-compose.yml.new
-          ssh root@${{ secrets.SERVER_IP }} "cd /opt/blog-compose && export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }} && cp docker-compose.yml docker-compose.yml.bak && mv docker-compose.yml.new docker-compose.yml && docker compose config -q && echo 'compose 配置校验通过'"
+          ssh root@${{ secrets.SERVER_IP }} 'mkdir -p /opt/blog /data/images'
+          scp deploy/compose-main.yml root@${{ secrets.SERVER_IP }}:/opt/blog/docker-compose.yml.new
+          ssh root@${{ secrets.SERVER_IP }} "cd /opt/blog && (cp -f docker-compose.yml docker-compose.yml.bak || true) && mv -f docker-compose.yml.new docker-compose.yml && docker compose config -q && echo 'compose 配置校验通过'"
 
-      # 后端部署：让 A 机从 ACR 拉最新镜像，然后重建内容域与网关
-      # - pull / up 显式点名 migration eureka gateway content：mysql / redis / nginx 不动
-      # - 推送域(push)只在 B 机编排，A 机不跑；--remove-orphans 会清掉 A 机旧的 admin 容器
-      # - 顺序有依赖：gateway 依赖 content 先起来，compose 会按 depends_on 排
-      - name: Deploy backend
+      # 服务器上的 ACR 登录态存在 /root/.docker/config.json，密码一变更就失效，
+      # 所以每次部署都重新登录：密码走 stdin，不出现在远端 ps 里
+      - name: Login to ACR
+        run: |
+          printf '%s' "${{ secrets.ACR_PASSWORD }}" | ssh root@${{ secrets.SERVER_IP }} "docker login crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com -u ${{ secrets.ACR_USERNAME }} --password-stdin"
+
+      # 全量部署：不点名服务，直接 pull + up，因为所有服务都在这台机器上。
+      # --remove-orphans 只清理同一个 compose 项目里的孤儿容器；
+      # 双机时代 /opt/blog-worker 那个项目里的 content 要手工
+      # `cd /opt/blog-worker && docker compose down` 停掉（见 docs/ci/单机部署.md）
+      - name: Deploy
         env:
           PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
         run: |
           printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@${{ secrets.SERVER_IP }} '
             IFS= read -r PUSH_FETCH_GITHUB_TOKEN
             export PUSH_FETCH_GITHUB_TOKEN
-            export SERVER_IP=${{ secrets.SERVER_IP }}
-            export B_SERVER_IP=${{ secrets.B_SERVER_IP }}
-            cd /opt/blog-compose
-            docker compose pull migration eureka gateway content
-            docker compose up -d --remove-orphans migration eureka gateway content
+            cd /opt/blog
+            docker compose pull
+            docker compose up -d --remove-orphans
           '
 
-      # ============================================================
-      # B 机（北京轻量）：content + push 各一个副本
-      # ============================================================
-      # 位置放在 A 机后端之后：先让 A 的 content 和网关就绪，再让 B 的两个服务跟上
-      - name: Sync worker compose
+      # 部署后验真实链路，三条都要通：
+      #   /                     nginx 静态页
+      #   /api/articles         nginx → gateway → content → mysql
+      #   /api/push/characters  nginx → gateway → push → mysql
+      # 2G 机器上 5 个 Java/DB 容器轮流启动，给到 150 秒
+      - name: Verify
         run: |
-          scp deploy/compose-worker.yml root@${{ secrets.B_SERVER_IP }}:/opt/blog-worker/docker-compose.yml.new
-          ssh root@${{ secrets.B_SERVER_IP }} "cd /opt/blog-worker && export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }} && cp docker-compose.yml docker-compose.yml.bak && mv docker-compose.yml.new docker-compose.yml && docker compose config -q && echo 'B compose 校验通过'"
-
-      # B 机的 ACR 登录态存在 /root/.docker/config.json，但密码一旦变更就会失效，
-      # 所以每次部署都重新登录一次；密码走 stdin，不出现在远端 ps 里
-      - name: Login to ACR on worker
-        run: |
-          printf '%s' "${{ secrets.ACR_PASSWORD }}" | ssh root@${{ secrets.B_SERVER_IP }} "docker login crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com -u ${{ secrets.ACR_USERNAME }} --password-stdin"
-
-      - name: Deploy worker
-        env:
-          PUSH_FETCH_GITHUB_TOKEN: ${{ secrets.PUSH_FETCH_GITHUB_TOKEN }}
-        run: |
-          printf '%s\n' "$PUSH_FETCH_GITHUB_TOKEN" | ssh root@${{ secrets.B_SERVER_IP }} '
-            IFS= read -r PUSH_FETCH_GITHUB_TOKEN
-            export PUSH_FETCH_GITHUB_TOKEN
-            export SERVER_IP=${{ secrets.SERVER_IP }}
-            export B_SERVER_IP=${{ secrets.B_SERVER_IP }}
-            cd /opt/blog-worker
-            docker compose pull content push
-            docker compose up -d --remove-orphans content push
+          ssh root@${{ secrets.SERVER_IP }} '
+            for i in $(seq 1 30); do
+              root=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 http://127.0.0.1/ || true)
+              content=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://127.0.0.1/api/articles?page=1&size=1" || true)
+              push=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 http://127.0.0.1/api/push/characters || true)
+              if [ "$root" = "200" ] && [ "$content" = "200" ] && [ "$push" = "200" ]; then
+                echo "第 $i 次探测全部 200（/ $root，content $content，push $push）"
+                exit 0
+              fi
+              echo "第 $i 次探测：/ $root，content $content，push $push"
+              sleep 5
+            done
+            echo "150 秒内未全部就绪"
+            cd /opt/blog && docker compose ps && docker compose logs --tail=40
+            exit 1
           '
 
-      # 部署后验一次真实健康：health 里含 db / redis 检查，
-      # 能挡住「跨公网数据源配错」这类只在运行时才暴露的问题
-      - name: Verify worker
+      # 内存观察：这台机器只有 2G，当前版本故意不设内存上限，
+      # 所以每次部署后打一份真实占用，方便判断该先收紧哪一项。
+      # if: always() 保证即使上一步验证失败也能看到数据；这步自己失败不影响部署结论
+      - name: Show resource usage
+        if: always()
         run: |
-          # 2G 内存的机器起 Spring Boot 要 40 秒上下，up -d 刚返回时容器还没就绪，
-          # 这里重试 20 次、每次间隔 5 秒，最长等 100 秒
-          # 两个服务都要验：content 走 8081，push 走 8082
-          ssh root@${{ secrets.B_SERVER_IP }} 'export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }}; for i in $(seq 1 20); do c=$(curl -sf --max-time 10 http://127.0.0.1:8081/api/actuator/health >/dev/null && echo ok); p=$(curl -sf --max-time 10 http://127.0.0.1:8082/api/actuator/health >/dev/null && echo ok); if [ -n "$c" ] && [ -n "$p" ]; then echo "B 机 content + push 健康（第 $i 次探测）"; exit 0; fi; sleep 5; done; echo "B 机 content/push 100 秒内未全部就绪"; docker compose -f /opt/blog-worker/docker-compose.yml ps; docker compose -f /opt/blog-worker/docker-compose.yml logs --tail=30 content push; exit 1'
-
-      # 前端部署：不再 scp 静态文件，改成「拉新镜像 + 重建 nginx 容器」
-      # - 静态文件已经打进镜像里，服务器上不再需要 /var/www/blog
-      # - docker compose pull nginx  只拉 nginx 这一个服务的新镜像
-      # - docker compose up -d nginx 只重建 nginx，mysql / redis / server 不动
-      - name: Deploy frontend
-        run: |
-          ssh root@${{ secrets.SERVER_IP }} "cd /opt/blog-compose && export SERVER_IP=${{ secrets.SERVER_IP }} B_SERVER_IP=${{ secrets.B_SERVER_IP }} && docker compose pull nginx && docker compose up -d nginx"
+          ssh root@${{ secrets.SERVER_IP }} 'docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}" || true; echo; free -m' || true

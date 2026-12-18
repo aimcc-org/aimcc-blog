@@ -1,35 +1,62 @@
 # ============================================================
-# A 机（阿里云 ECS，杭州）生产编排 —— 入口 + 数据库 + 全栈
+# 主站编排（生产）—— 一台机器跑完入口 + 数据库 + 全部服务
 #
-# 它不是服务器上直接跑的文件：CI 会把它同步到 A 机的
-# /opt/blog-compose/docker-compose.yml（改成默认文件名）。
-# 之所以在仓库里另起名字，是为了和本地那份、B 机那份区分开。
-# ------------------------------------------------------------
-# 和本地 deploy/compose-local.yml 的区别：
-#   1. 镜像从 ACR 拉，不在服务器上构建（服务器没有源码，也没有 JDK / Node）
-#   2. 对外只开四个端口：
-#      nginx 80（对全网）、mysql 3306 / redis 6379 / eureka 8761（只对 B 机 IP 放行，
-#      门禁在安全组，不在这里）；其余服务只走容器网络
-#   3. 全部加 restart: unless-stopped，服务器重启后容器自动拉起
+# 2026-12-18 起：原来按机器拆的 compose-main（A 机）+ compose-worker（B 机）
+# 合并成这一份，worker 那份已删除。仓库里现在只有两个编排：
+#   本文件        生产，落在 /opt/blog/docker-compose.yml
+#   compose-local.yml  本地开发，用 build: 现场构建镜像
 #
-# 后端的分工（按业务域拆分后）：
-#   gateway 8080  唯一入口，按路径前缀分流
-#   content 8081  内容域：/api/** 公开读接口 + /api/admin/articles、登录等写接口，可多副本
-#   push    8082  推送域：/api/admin/push/**，只跑在 B 机（图片在 B 机磁盘），本文件不定义
-#   migration     一次性迁移任务，跑完退出，content 等它成功后才启动
+# 背景：阿里云 A 机（杭州 ECS）到期，腾讯云来不及开通，暂时把 A 机
+#       （入口 + 数据库 + content + gateway + nginx）的职责全压到原来的 B 机
+#       （北京轻量 2C2G）上，于是 A 和 B 的服务合成一台机器上的 7 个容器。
 #
-# 落地要求：目录必须是 /opt/blog-compose、文件名必须是 docker-compose.yml。
-# 项目名取自目录名，数据卷名带项目名前缀；卷名已在文件末尾写死，所以目录改名
-# 只会影响容器名前缀，不会挂到空卷上。
+# 落地要求：
+#   1. 目录必须是 /opt/blog，文件名必须是 docker-compose.yml
+#      （compose 项目名取自目录名，改目录名只会改容器名前缀；
+#       数据卷名已在文件末尾写死，不会挂到空卷）
+#   2. 宿主机上需要先建好 /data/images（角色图仓库，从双机时代就有的目录，别删）
+#   3. 对外只开一个端口：nginx 80。
+#      mysql 3306 / redis 6379 / push 8082 都不再映射到公网 ——
+#      双机时代开这些端口是为了让 B 跨公网查库和取图，现在全在同一台机器上，
+#      走 compose 默认网络，按服务名互访
+#
+# 内存实况（2026-12-18 实测，别再按"2G"估）：
+#   标称 2G，实测 MemTotal 只有 1613M —— 256M 被 crashkernel 保留、
+#   99M 被虚拟机固件吃掉、80M 是内核自身。已通过 crashkernel=0、
+#   并停掉 tuned / multipathd / unattended-upgrades 回收，
+#   现在 MemTotal 1869M，空载 MemAvailable 约 1535M；
+#   扣掉 dockerd + containerd 约 110M，留给容器约 1425M。
+#
+# 当前策略（第一轮，刻意最小化变量）：
+#   只锁 JVM 堆上限 -Xmx，其余一律不动 —— mysql / redis 参数、容器
+#   mem_limit、swap 都先不进，跑起来用 `docker stats` 采真实占用再逐项收紧。
+#   出了问题好定位，比一上来调十个参数强。
+#
+# 历史教训（别重犯）：不设任何上限的那一版，四个 JVM 各按物理内存的 1/4
+#   自动取堆，开机十几秒就把整机拖到 sshd 都握不上手，只能从控制台重启。
+#   所以 restart 策略不用 unless-stopped（会变成「杀掉-重启-再杀掉」的死循环），
+#   JVM 服务统一 on-failure:3：连续失败 3 次就躺平，把机器留给人。
 # ============================================================
+
+# 日志限流：只限制磁盘占用，不涉及内存。
+# 2G 机器系统盘也不宽裕，json-file 默认不限大小，跑几个月能吃掉几个 G
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
+  # ---------- 数据库 ----------
   mysql:
-    image: mysql:8
+    # 走自家 ACR，不用 Docker Hub。
+    # 原因：国内机器直连 registry-1.docker.io 会 connection refused，
+    # `docker compose pull` 会卡在 mysql 这一步把整个部署带崩。
+    # 这份镜像是「通过 daocloud 镜像站拉官方 mysql:8 后推到 ACR」得到的，内容与官方一致
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/mysql:8
     container_name: blog-mysql
-    # 对外开放 3306：B 机（北京轻量）上的 content / push 要跨公网查库
-    # 真正的门禁在安全组：只放行 B 机公网 IP，绑定 0.0.0.0 不会直接裸露给全网
-    ports:
-      - "3306:3306"
+    # 不再映射 3306：只有本机容器需要连它，走 compose 内网即可。
+    # 对外暴露数据库是这个项目历史上最大的安全债，单机化顺手把它还了
     environment:
       MYSQL_ROOT_PASSWORD: root1234
       MYSQL_DATABASE: aimcc_blog
@@ -37,81 +64,73 @@ services:
       MYSQL_PASSWORD: root1234
     volumes:
       - blog-mysql-data:/var/lib/mysql
+    # 内存参数（2026-12-18 实测后定的，默认参数下 mysqld 吃 467M）：
+    #   buffer-pool 96M      数据页缓存，从默认 128M 降下来，省 32M；博客数据才几 MB，感知不到
+    #   log-buffer 16M       MySQL 8.0.30 起默认值被改成 64M，白白多吃 48M，改回 16M
+    #   performance-schema   自带的行车记录仪，空载就吃约 130M，而它记录的东西我们从不查
+    #                        慢查询日志（slow_query_log）不受影响，需要时单独开
+    command:
+      - --innodb-buffer-pool-size=96M
+      - --innodb-log-buffer-size=16M
+      - --performance-schema=OFF
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot1234"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: unless-stopped
+    logging: *default-logging
 
   redis:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/redis:8
     container_name: blog-redis
-    # 对外开放 6379：同 mysql，靠安全组限制来源
-    ports:
-      - "6379:6379"
+    # 同样不映射 6379。Redis 没有挂卷：Sa-Token 登录态和缓存都可以丢，
+    # 重启后用户重新登录即可，反而省了一块磁盘和一层备份负担
     command: redis-server --requirepass root1234
     healthcheck:
-      # content 的依赖条件是 service_healthy，被依赖的服务就必须自己配 healthcheck，
-      # 否则 compose 在 up 阶段直接报 "has no healthcheck configured" 并终止部署
       test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "root1234", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
-
-
-  # ---------- 注册中心：保存服务名册，不参与请求转发 ----------
-  # +200MB 内存，换来的是「后端副本数随便改、挂掉的实例自动从名册消失」
-  # 单独一个服务：网关发版重启不会连带注册中心一起消失
-  eureka:
-    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-eureka:latest
-    # 对外开放 8761：B 机上的 content / push 要注册进来、也要拉取名册
-    # 名册页面会泄露内网 IP 结构，所以来源必须限定成 B 机 IP
-    ports:
-      - "8761:8761"
-    healthcheck:
-      # /eureka/apps 返回 200 就说明能正常应答查询
-      test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8761/eureka/apps"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-    restart: unless-stopped
+    logging: *default-logging
 
   # ---------- 数据库迁移：一次性任务 ----------
-  # 镜像跑完即退（Exited 0），不常驻、不占端口；content 依赖它成功退出后才启动
+  # 跑完即退（Exited 0），不常驻、不占端口；content / push 依赖它成功退出后才启动。
+  # 首次部署时库里是空的，Flyway 会把 V1~V8 全跑一遍；
+  # 如果是先导入 mysqldump 再部署，flyway_schema_history 已在 dump 里，它会判定无待执行脚本
   migration:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-migration:latest
     restart: "no"
     environment:
+      # 一次性任务，不常驻。但默认堆也会按物理内存 1/4 取（约 460M），
+      # Flyway 只是跑几个 DDL，用不着那么多，压到 192M 就够，省得跟别人抢峰值
+      JAVA_OPTS: "-Xmx192m"
       DB_URL: "jdbc:mysql://mysql:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
     depends_on:
       mysql:
         condition: service_healthy
+    logging: *default-logging
 
   # ---------- 内容域服务（公开读 + 文章后台 + 登录） ----------
   content:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-content:latest
-    # 不能写 container_name：副本必须由 compose 自动命名（blog-compose-content-1 / -2），
-    # 写死了第二个副本会报 Conflict. The container name "..." is already in use
-    # 副本数写在这里而不是靠命令行 --scale：
-    # CI 的 up -d content 不带 --scale，会把副本数收敛回这里的值
-    # 先 1 副本：2 核 4G 机器上多个 JVM 会贴着内存上限跑，同机多副本也不解决什么
-    # 以后有多台机器或升配了再改回 2
-    deploy:
-      replicas: 1
+    # 不写 container_name：以后想扩副本时，名字不会冲突
+    # 不映射端口：只有网关需要访问它，走内网
     environment:
+      # 堆上限 288M：这台机器上实测 content 的 RSS 约 289M，说明真实需求在 250 上下，
+      # 给 288 是留着 GC 的呼吸空间，不是按"能省则省"压到底。
+      # 只设 -Xmx 不设 -Xms：启动期按需增长，避免几个 JVM 同时申请大块内存叠成峰值。
+      # ExitOnOutOfMemoryError：堆一爆立刻退出、交给 restart 策略，不在濒死状态里一边 GC 一边吐日志。
+      JAVA_OPTS: "-Xmx288m -XX:+ExitOnOutOfMemoryError"
       SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
       DB_USERNAME: blog
       DB_PASSWORD: root1234
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
-      # 注册中心地址（容器内网络）
-      EUREKA_URL: "http://eureka:8761/eureka"
       # 生产环境关闭接口文档，避免暴露后台写接口
       SPRINGDOC_ENABLED: "false"
     healthcheck:
@@ -122,32 +141,69 @@ services:
       retries: 6
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
-      eureka:
-        condition: service_healthy
       mysql:
         condition: service_healthy
       redis:
         condition: service_healthy
       migration:
         condition: service_completed_successfully
-    restart: unless-stopped
+    restart: on-failure:3
+    logging: *default-logging
 
-  # 推送域（push）不在 A 机编排：图片文件和抓取任务都固定在 B 机，
-  # 网关通过 PUSH_ADDRESS=${B_SERVER_IP}:8082 直连 B 机的 push 容器，见下方 gateway。
+  # ---------- 推送域服务（角色图抓取 + 上传 + 收藏墙数据） ----------
+  push:
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push:latest
+    # 不映射 8082：网关在同一个网络里按服务名 push:8082 直连。
+    # 双机时代这里是 PUSH_ADDRESS=${B_SERVER_IP}:8082，图片要走一遍公网；
+    # 现在图片文件所在机器和处理请求的机器是同一台，彻底不经过公网
+    environment:
+      # 堆上限 384M：这是全套里唯一「不能压」的服务 ——
+      # 一张 6000×3000 的图解码成 BufferedImage 要 6000*3000*4 ≈ 72M 连续堆空间，
+      # 同时处理两三张就得 200M 打底，再压低会在取图任务里 OOM。
+      JAVA_OPTS: "-Xmx384m -XX:+ExitOnOutOfMemoryError"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
+      DB_USERNAME: blog
+      DB_PASSWORD: root1234
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_PASSWORD: root1234
+      # 图片文件存在本机，所以取图任务只在本机打开
+      PUSH_IMPORT_ENABLED: "true"
+      # GitHub API 认证凭证，由部署 workflow 从 Actions Secret 注入
+      PUSH_FETCH_GITHUB_TOKEN: "${PUSH_FETCH_GITHUB_TOKEN:-}"
+      # 图片根目录：容器里和宿主机上是同一个路径，程序按它拼图片路径
+      IMAGE_DIR: "/data/images"
+      SPRINGDOC_ENABLED: "false"
+    volumes:
+      # 宿主机目录直接挂进去。不挂的话图片会存进容器文件层，每次部署重建容器就全丢
+      - /data/images:/data/images
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8082/api/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    restart: on-failure:3
+    logging: *default-logging
 
   # ---------- 网关 ----------
   gateway:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-gateway:latest
-    # 先 1 副本，理由同上；网关属于单点角色，等有多台机器时再做多副本
-    deploy:
-      replicas: 1
     environment:
-      # 内容域地址不写死：网关按 lb://blog-content-service 到 Eureka 查实例列表（A/B 两机都注册）
-      EUREKA_URL: "http://eureka:8761/eureka"
-      # 推送域固定转发目标：图片文件只在 B 机，/api/admin/push/** 不参与轮询，直接发给 B 机的 push
-      # 值由部署 workflow 通过 SSH 传入（见 .github/workflows/deploy.yml）
-      PUSH_ADDRESS: "${B_SERVER_IP}:8082"
+      # 堆上限 224M：网关只做路由转发，不持有业务对象，
+      # 内存主要花在 Spring Cloud Gateway 自身的路由表和响应式缓冲上。
+      JAVA_OPTS: "-Xmx224m -XX:+ExitOnOutOfMemoryError"
+      # 内容域：同机容器，按服务名直连（不用注册中心，换地址改这一行即可）
+      CONTENT_ADDRESS: "content:8081"
+      # 推送域：同机容器，不再拼公网 IP
+      PUSH_ADDRESS: "push:8082"
     healthcheck:
       # 网关没有 context-path，health 在根路径
       test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8080/actuator/health"]
@@ -156,30 +212,70 @@ services:
       retries: 6
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，内容域地址无从查起。
-      # 不依赖 B 机的 push：它是跨机地址，compose 无法探活，B 机发布短暂不可用时不影响 A 机网关启动。
-      eureka:
-        condition: service_healthy
+      # 只依赖 content：push 的抓图任务有自己独立的生命周期，
+      # 把它写进依赖链会让「push 起不来」连带网关也起不来，故障面白白放大
       content:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
+  # ---------- 前端静态站 + 统一入口 ----------
   nginx:
     image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-nginx:latest
     container_name: blog-nginx
+    # 全机唯一对外端口。轻量云控制台的防火墙只需放行 80
     ports:
       - "80:80"
     depends_on:
       gateway:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
+
+  # ---------- 一次性任务：回填历史图片宽高 ----------
+  # 复用 push 镜像和 /data/images，但不起 Web、不映射端口，跑完即退。
+  # 用 profiles 隔离：常规 `docker compose up -d` 不会带上它，CI 也不部署它。
+  #
+  # 用法（在 /opt/blog 下）：
+  #   先空跑看报告，不写库：
+  #     docker compose --profile backfill run --rm backfill
+  #   确认「可更新/缺失/无法解析」数量后正式更新：
+  #     docker compose --profile backfill run --rm -e PUSH_BACKFILL_APPLY=true backfill
+  backfill:
+    profiles: ["backfill"]
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push:latest
+    restart: "no"
+    environment:
+      # 回填要逐张解码历史图片，堆得比 migration 宽一点；
+      # 但仍然是处理完一张丢一张，320M 足够，不用照搬 push 的 384M
+      JAVA_OPTS: "-Xmx320m -XX:+ExitOnOutOfMemoryError"
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
+      DB_USERNAME: blog
+      DB_PASSWORD: root1234
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_PASSWORD: root1234
+      IMAGE_DIR: "/data/images"
+      # 回填期间不跑定时取图/导入
+      PUSH_IMPORT_ENABLED: "false"
+      PUSH_BACKFILL_ENABLED: "true"
+      # 默认 dry-run；正式执行时用 -e PUSH_BACKFILL_APPLY=true 覆盖
+      PUSH_BACKFILL_APPLY: "${PUSH_BACKFILL_APPLY:-false}"
+      PUSH_BACKFILL_BATCH_SIZE: "500"
+      # 不起 Web 容器：不监听 8082，main 跑完由回填逻辑主动退出
+      SPRING_MAIN_WEB_APPLICATION_TYPE: "none"
+      SPRINGDOC_ENABLED: "false"
+    volumes:
+      - /data/images:/data/images
+    depends_on:
+      mysql:
+        condition: service_healthy
+    logging: *default-logging
 
 volumes:
-  # 显式写死卷名，并且和本地的 compose-local.yml 用同一个名字（blog-mysql-data）。
-  # 好处有两个：
+  # 显式写死卷名，和双机时代的 A 机、本地 compose-local.yml 保持同一个名字。
+  # 好处：
   #   1. 卷名不带「项目名_」前缀，目录改名、项目改名都不会挂到空卷上
-  #   2. 本地和服务器卷名一致，导出/导入、备份脚本不用再区分环境
-  # 注意：改名是一次性迁移。服务器上必须先停 mysql、把旧卷数据复制到新卷，
-  #      否则 mysql 用新卷启动会是一个空库（表能靠 Flyway 重建，文章数据不会自己回来）
+  #   2. 从 A 机导出的 dump 导进来时，不用考虑环境差异
   blog-mysql-data:
     name: blog-mysql-data

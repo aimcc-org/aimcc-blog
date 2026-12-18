@@ -1,7 +1,7 @@
 # ============================================================
-# compose-local.yml —— 本地开发用：一条命令把「两个中间件 + 注册/迁移 + 两个业务服务 + 网关 + 前端」起全
+# compose-local.yml —— 本地开发用：一条命令把「两个中间件 + 迁移 + 两个业务服务 + 网关 + 前端」起全
 #
-# 和另外两份的区别：这份用 build: 在本地构建镜像，线上两份是拉阿里云镜像。
+# 和线上 compose-main.yml 的区别：这份用 build: 在本地构建镜像，线上是拉阿里云镜像。
 #
 # 用法（在仓库根目录执行）：
 #   docker compose -f deploy/compose-local.yml up -d --build   构建镜像并启动全部（-d 后台运行）
@@ -60,29 +60,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # ---------- 注册中心：只保存服务名册，不参与请求转发 ----------
-  # 网关从这里拉「public 有哪些实例」，然后直连实例 IP：请求流量不经过它。
-  # 单独一个进程：网关发版重启不会连带注册中心一起消失。
-  eureka:
-    build:
-      context: ../server
-      dockerfile: ../docker/server/Dockerfile
-      args:
-        MODULE: blog-eureka
-        PORT: 8761
-    image: aimcc-blog-eureka:latest
-    # 只在本机映射：浏览器打开 http://localhost:8761 就能看到名册页面
-    # 生产不映射端口，注册中心只允许容器网络内部访问
-    ports:
-      - "8761:8761"
-    healthcheck:
-      # /eureka/apps 返回 200 就说明注册中心能正常应答查询
-      test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8761/eureka/apps"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-
   # ---------- 数据库迁移：一次性任务，跑完即退 ----------
   # 之前迁移是在业务服务启动时执行的，导致服务只能单副本、迁移失败就等于起不来。
   # 现在拆成独立容器：先迁移，成功后 content / push 才启动。
@@ -121,11 +98,9 @@ services:
         MODULE: blog-content-service
         PORT: 8081
     image: aimcc-blog-content:latest
-    # 两个副本：验证 Eureka 名册 + 网关 lb:// 的轮询与故障摘除。
-    # 两个容器共享同一个服务名 content，网关不认这个名字——
-    # 它只认真实实例的 IP，IP 由 Eureka 提供，所以副本数随便改都能被发现
+    # 单副本：没有注册中心，网关按固定服务名 content 直连，多副本也不会被轮询
     deploy:
-      replicas: 2
+      replicas: 1
     environment:
       # mysql / redis 就是上面的服务名，compose 内部网络里能直接解析
       # 端口用容器内部的 3306 / 6379，不是宿主机的 3307
@@ -135,8 +110,6 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
-      # 注册中心地址（容器内网络，用服务名而不是 localhost）
-      EUREKA_URL: "http://eureka:8761/eureka"
     healthcheck:
       # 探 actuator：HTTP 200 才算健康。health 里含 db / redis 检查，
       # 所以这一条同时代表「Spring 上下文起完 + 数据源可连」，而不只是「Java 进程还在」
@@ -148,9 +121,6 @@ services:
       # JVM 冷启动期间失败不计入 retries，避免启动慢一点就被判死
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
-      eureka:
-        condition: service_healthy
       mysql:
         condition: service_healthy
       redis:
@@ -178,8 +148,6 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_PASSWORD: root1234
-      # 注册中心地址（容器内网络，用服务名而不是 localhost）
-      EUREKA_URL: "http://eureka:8761/eureka"
     healthcheck:
       # 与 content 同理，只是端口不同：8082 + /api
       test: ["CMD", "wget", "-q", "-O-", "--timeout=3", "http://127.0.0.1:8082/api/actuator/health"]
@@ -188,9 +156,6 @@ services:
       retries: 6
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
-      eureka:
-        condition: service_healthy
       mysql:
         condition: service_healthy
       redis:
@@ -212,8 +177,8 @@ services:
       replicas: 1
     environment:
       # 覆盖 application.yaml 里的默认 localhost 地址
-      # 内容域按 lb://服务名 查 Eureka 名册；推送域固定直连 push 容器（图片在它本地磁盘）
-      EUREKA_URL: "http://eureka:8761/eureka"
+      # 内容域固定直连 content 容器；推送域同样固定直连 push 容器（图片在它本地磁盘）
+      CONTENT_ADDRESS: "content:8081"
       PUSH_ADDRESS: "push:8082"
     healthcheck:
       # 网关没有 context-path，health 就在根路径上
@@ -223,9 +188,6 @@ services:
       retries: 6
       start_period: 30s
     depends_on:
-      # 注册中心没起来就没有名册，后端地址无从查起
-      eureka:
-        condition: service_healthy
       content:
         condition: service_healthy
       push:
