@@ -43,6 +43,12 @@ public class PushCandidate {
     /** 图片相对路径（相对图片根目录） */
     private String imagePath;
 
+    /** 显示宽度（按 EXIF 方向修正），历史数据可能为空 */
+    private Integer width;
+
+    /** 显示高度（按 EXIF 方向修正），历史数据可能为空 */
+    private Integer height;
+
     /** 推送日期 */
     private LocalDate pushDate;
 

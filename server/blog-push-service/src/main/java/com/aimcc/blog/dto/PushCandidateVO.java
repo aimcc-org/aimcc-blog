@@ -37,6 +37,12 @@ public class PushCandidateVO {
     /** 图片访问地址（不登录也能打开） */
     private String imageUrl;
 
+    /** 显示宽度（按 EXIF 方向修正），历史数据可能为空，前端用兜底比例 */
+    private Integer width;
+
+    /** 显示高度（按 EXIF 方向修正），历史数据可能为空，前端用兜底比例 */
+    private Integer height;
+
     /** pixiv 作品页地址 */
     private String pageUrl;
 

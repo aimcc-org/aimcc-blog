@@ -17,6 +17,8 @@ import com.aimcc.blog.mapper.PushCandidateMapper;
 import com.aimcc.blog.mapper.PushCharacterMapper;
 import com.aimcc.blog.mapper.PushCollectionMapper;
 import com.aimcc.blog.service.PushService;
+import com.aimcc.blog.util.ImageSize;
+import com.aimcc.blog.util.ImageSizeReader;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -218,6 +220,9 @@ public class PushServiceImpl implements PushService {
         collection.setTitle(candidate.getTitle());
         collection.setArtistName(candidate.getArtistName());
         collection.setImagePath(collectionPath);
+        // 收藏只是移动文件，宽高直接从候选记录带过来，不用再读一次文件头
+        collection.setWidth(candidate.getWidth());
+        collection.setHeight(candidate.getHeight());
         collection.setNote(trimmedNote);
         collection.setCollectedAt(LocalDateTime.now(ZONE));
         pushCollectionMapper.insert(collection);
@@ -341,6 +346,12 @@ public class PushServiceImpl implements PushService {
         collection.setTitle(titleOf(originalName));
         collection.setArtistName(null);
         collection.setImagePath(COLLECTION_DIR + "/" + fileName);
+        // 上传图同样在落盘后读文件头；读不到就留空，不影响上传结果
+        ImageSize imageSize = ImageSizeReader.read(target).orElse(null);
+        if (imageSize != null) {
+            collection.setWidth(imageSize.getWidth());
+            collection.setHeight(imageSize.getHeight());
+        }
         collection.setNote(null);
         collection.setCollectedAt(LocalDateTime.now(ZONE));
         return collection;
@@ -511,6 +522,8 @@ public class PushServiceImpl implements PushService {
         vo.setTitle(candidate.getTitle());
         vo.setArtistName(candidate.getArtistName());
         vo.setImageUrl(PushImageConfig.IMAGE_URL_PREFIX + candidate.getImagePath());
+        vo.setWidth(candidate.getWidth());
+        vo.setHeight(candidate.getHeight());
         vo.setPageUrl(PIXIV_WORK_URL + candidate.getPixivId());
         vo.setPushDate(candidate.getPushDate());
         return vo;
@@ -528,6 +541,8 @@ public class PushServiceImpl implements PushService {
         vo.setTitle(collection.getTitle());
         vo.setArtistName(collection.getArtistName());
         vo.setImageUrl(PushImageConfig.IMAGE_URL_PREFIX + collection.getImagePath());
+        vo.setWidth(collection.getWidth());
+        vo.setHeight(collection.getHeight());
         // 自己上传的图没有 pixiv 编号，拼出来会是 /artworks/null，所以只在有编号时给页面地址
         if (collection.getPixivId() != null) {
             vo.setPageUrl(PIXIV_WORK_URL + collection.getPixivId());

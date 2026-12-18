@@ -8,6 +8,8 @@ import com.aimcc.blog.mapper.PushBatchMapper;
 import com.aimcc.blog.mapper.PushCandidateMapper;
 import com.aimcc.blog.mapper.PushCharacterMapper;
 import com.aimcc.blog.service.PushImportService;
+import com.aimcc.blog.util.ImageSize;
+import com.aimcc.blog.util.ImageSizeReader;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -362,6 +364,12 @@ public class PushImportServiceImpl implements PushImportService {
         candidate.setTitle(entry.path("title").asText(""));
         candidate.setArtistName(entry.path("author").asText(""));
         candidate.setImagePath(CANDIDATE_DIR + "/" + candidateDir.getFileName() + "/" + fileName);
+        // 宽高读不到（坏图或格式不支持）不影响入库，留空让前端用兜底比例
+        ImageSize imageSize = ImageSizeReader.read(target).orElse(null);
+        if (imageSize != null) {
+            candidate.setWidth(imageSize.getWidth());
+            candidate.setHeight(imageSize.getHeight());
+        }
         candidate.setPushDate(pushDate);
         candidate.setStatus(PushCandidate.STATUS_PENDING);
         pushCandidateMapper.insert(candidate);

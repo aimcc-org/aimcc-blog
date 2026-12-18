@@ -1306,6 +1306,14 @@
           "imageUrl": {
             "type": "string"
           },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
+          },
           "pageUrl": {
             "type": "string"
           },
@@ -1547,6 +1555,14 @@
           },
           "imageUrl": {
             "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32"
           },
           "pageUrl": {
             "type": "string"
