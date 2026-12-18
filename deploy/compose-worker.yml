@@ -94,3 +94,43 @@ services:
       retries: 6
       start_period: 30s
     restart: unless-stopped
+
+  # ---------- 一次性任务：回填历史图片宽高 ----------
+  # 复用 push 镜像和 /data/images 卷，但不起 Web、不映射端口、不注册 Eureka，跑完即退。
+  # 用 profiles 隔离：常规 `docker compose up -d content push` 不会带上它，CI 也不部署它。
+  #
+  # 用法（在 B 机 /opt/blog-worker 下）：
+  #   先空跑看报告，不写库：
+  #     docker compose --profile backfill run --rm backfill
+  #   确认「可更新/缺失/无法解析」数量后正式更新：
+  #     docker compose --profile backfill run --rm -e PUSH_BACKFILL_APPLY=true backfill
+  #
+  # 只更新 width 为空的行，可重复执行；文件已删的过期图与 WebP/坏图会跳过并计数。
+  backfill:
+    profiles: ["backfill"]
+    image: crpi-f7ypz0n6qfy16uva.cn-beijing.personal.cr.aliyuncs.com/ckaicraft/aimcc-blog-push:latest
+    restart: "no"
+    environment:
+      # ---------- 数据源：A 机公网（与 push 相同） ----------
+      SPRING_DATASOURCE_URL: "jdbc:mysql://${SERVER_IP}:3306/aimcc_blog?serverTimezone=Asia/Shanghai&characterEncoding=utf8"
+      DB_USERNAME: blog
+      DB_PASSWORD: root1234
+      # ---------- Redis：回填不处理登录，但自动配置仍会连接，沿用 A 机 ----------
+      SPRING_DATA_REDIS_HOST: "${SERVER_IP}"
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_PASSWORD: root1234
+      # ---------- 注册中心：回填不调用其他服务，整个 Eureka client 关掉 ----------
+      EUREKA_CLIENT_ENABLED: "false"
+      # ---------- 图片与回填开关 ----------
+      IMAGE_DIR: "/data/images"
+      # 回填期间不跑定时取图/导入
+      PUSH_IMPORT_ENABLED: "false"
+      PUSH_BACKFILL_ENABLED: "true"
+      # 默认 dry-run；正式执行时用 -e PUSH_BACKFILL_APPLY=true 覆盖
+      PUSH_BACKFILL_APPLY: "${PUSH_BACKFILL_APPLY:-false}"
+      PUSH_BACKFILL_BATCH_SIZE: "500"
+      # 不起 Web 容器：不监听 8082，main 跑完由回填逻辑主动退出
+      SPRING_MAIN_WEB_APPLICATION_TYPE: "none"
+      SPRINGDOC_ENABLED: "false"
+    volumes:
+      - /data/images:/data/images

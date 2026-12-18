@@ -42,6 +42,12 @@ push:
     image-dir: ${IMAGE_DIR:/data/images}
     repo: aimcc-org/aimcc-blog
     candidate-ttl-days: 7
+  # 历史图片宽高一次性回填：默认关闭，只有 B 机 one-shot 回填容器用环境变量打开。
+  # apply=false 时只扫描统计不写库，确认报告后再用 PUSH_BACKFILL_APPLY=true 正式更新。
+  backfill:
+    enabled: ${PUSH_BACKFILL_ENABLED:false}
+    apply: ${PUSH_BACKFILL_APPLY:false}
+    batch-size: ${PUSH_BACKFILL_BATCH_SIZE:500}
   fetch-trigger:
     cron: ${PUSH_FETCH_TRIGGER_CRON:0 30 6,10,17 * * *}
     github-token: ${PUSH_FETCH_GITHUB_TOKEN:}
