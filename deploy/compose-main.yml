@@ -34,8 +34,15 @@
 #
 # 历史教训（别重犯）：不设任何上限的那一版，四个 JVM 各按物理内存的 1/4
 #   自动取堆，开机十几秒就把整机拖到 sshd 都握不上手，只能从控制台重启。
-#   所以 restart 策略不用 unless-stopped（会变成「杀掉-重启-再杀掉」的死循环），
-#   JVM 服务统一 on-failure:3：连续失败 3 次就躺平，把机器留给人。
+#   那一版之所以是死循环，根因是「没有 -Xmx + 同时启动」，不是 restart 策略本身。
+#
+# restart 策略（2026-12-18 调整）：JVM 服务统一 unless-stopped。
+#   原因是 on-failure:3 有个致命副作用 —— 它只在容器自己异常退出时计数重启，
+#   docker daemon 重启（机器重启）时不会拉起容器，于是重启一次机器，
+#   content / push / gateway 三个服务就静默躺平，站点白屏。
+#   改回 unless-stopped 的前提是 -Xmx 已经锁死、实测 MemAvailable 稳定在 580M 以上；
+#   如果以后有人再改内存参数，务必先确认不会 OOM —— 一旦循环 OOM，
+#   unless-stopped 会重新变成「杀掉-重启-再杀掉」，那时把这三个改回 on-failure:3。
 # ============================================================
 
 # 日志限流：只限制磁盘占用，不涉及内存。
@@ -147,7 +154,7 @@ services:
         condition: service_healthy
       migration:
         condition: service_completed_successfully
-    restart: on-failure:3
+    restart: unless-stopped
     logging: *default-logging
 
   # ---------- 推送域服务（角色图抓取 + 上传 + 收藏墙数据） ----------
@@ -190,7 +197,7 @@ services:
         condition: service_healthy
       migration:
         condition: service_completed_successfully
-    restart: on-failure:3
+    restart: unless-stopped
     logging: *default-logging
 
   # ---------- 网关 ----------
