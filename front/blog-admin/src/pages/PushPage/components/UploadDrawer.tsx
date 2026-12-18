@@ -25,7 +25,7 @@ interface UploadDrawerProps {
   onDelete: (id: number) => Promise<void>;
 }
 
-/** 自上传抽屉：选启用角色 + 多选图片，按 10 张一批由 hook 顺序提交 */
+/** 自上传抽屉：可选全部角色（含停用）+ 多选图片，按 10 张一批由 hook 顺序提交 */
 export default function UploadDrawer({
   open,
   onClose,
@@ -40,12 +40,17 @@ export default function UploadDrawer({
   const [files, setFiles] = useState<File[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const enabledOptions = characters
-    .filter((item) => item.enabled === 1)
-    .map((item) => ({
+  // 上传归属不限制启用状态：停用角色只是不再参与抓图/推送，仍可往它的收藏里补图。
+  // 在标签上标注「已停用」，避免和正常角色混淆。
+  const characterOptions = characters.map((item) => {
+    const baseLabel = item.series
+      ? `${item.name}（${item.series}）`
+      : item.name;
+    return {
       value: item.id,
-      label: item.series ? `${item.name}（${item.series}）` : item.name,
-    }));
+      label: item.enabled === 1 ? baseLabel : `${baseLabel}（已停用）`,
+    };
+  });
 
   function resetPicker() {
     setFiles([]);
@@ -75,7 +80,7 @@ export default function UploadDrawer({
         <Select
           showSearch
           placeholder="按角色名 / 作品搜索"
-          options={enabledOptions}
+          options={characterOptions}
           value={characterId}
           onChange={setCharacterId}
           optionFilterProp="label"
