@@ -1,9 +1,9 @@
 package com.aimcc.blog.task;
 
 import com.aimcc.blog.config.PushFetchTriggerProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Condition;
@@ -98,7 +98,7 @@ public class PushFetchTriggerTask {
         HttpRequest request;
         try {
             request = buildRequest(githubToken);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("生成 GitHub workflow_dispatch 请求失败", e);
             return false;
         }
@@ -134,7 +134,7 @@ public class PushFetchTriggerTask {
         return false;
     }
 
-    private HttpRequest buildRequest(String githubToken) throws JsonProcessingException {
+    private HttpRequest buildRequest(String githubToken) {
         ObjectNode body = objectMapper.createObjectNode();
         body.put("ref", properties.getRef());
         ObjectNode inputs = body.putObject("inputs");

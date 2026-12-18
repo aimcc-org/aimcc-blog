@@ -11,9 +11,9 @@ import com.aimcc.blog.service.PushImportService;
 import com.aimcc.blog.util.ImageSize;
 import com.aimcc.blog.util.ImageSizeReader;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -196,7 +196,7 @@ public class PushImportServiceImpl implements PushImportService {
         }
         try {
             return objectMapper.readTree(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.warn("中转仓返回的内容不是合法的 JSON", e);
             return null;
         }
