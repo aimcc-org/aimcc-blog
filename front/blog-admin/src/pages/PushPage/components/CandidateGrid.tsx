@@ -1,5 +1,6 @@
 import { Button, Empty, Image, Spin, Tag, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import type { PushCandidate } from "@/types/push";
 
 /** 列数断点按瀑布流容器实际宽度划分，与旧版响应式列数保持一致 */
@@ -57,9 +58,22 @@ function CandidateCard({
   pending,
   onCollect,
 }: CandidateCardProps) {
+  // 有真实宽高时通过 CSS 变量覆盖样式里的 3/4 兜底；没有就不设变量
+  const aspectRatio =
+    candidate.width && candidate.height
+      ? `${candidate.width} / ${candidate.height}`
+      : undefined;
+
   return (
     <figure className="push-card">
-      <div className="push-card__media">
+      <div
+        className="push-card__media"
+        style={
+          aspectRatio
+            ? ({ "--push-ar": aspectRatio } as CSSProperties)
+            : undefined
+        }
+      >
         <Image
           className="push-card__image"
           src={candidate.imageUrl}

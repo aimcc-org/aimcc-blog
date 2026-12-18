@@ -58,7 +58,8 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 4;
+  /* --push-ar 由卡片按后端真实宽高注入；历史数据无宽高时回退 3/4 */
+  aspect-ratio: var(--push-ar, 3 / 4);
 }
 
 .push-load-sentinel {
