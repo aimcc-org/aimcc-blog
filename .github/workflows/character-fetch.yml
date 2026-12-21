@@ -1,10 +1,6 @@
 name: Fetch character images
 
-# 本 workflow 由后端 workflow_dispatch 或 GitHub Actions 手动运行触发。
-# 抓图在 GitHub 海外 runner 执行；国内服务器不运行 Pixiv 抓图脚本。
-# 只产出 Release（tag 以 chars- 开头），不往 main 提交任何文件，
-# 因此不会触发 deploy.yml 的构建部署。
-
+# 由后端定时触发或手动运行；在海外 runner 抓 Pixiv 图并产出 chars-* Release，不提交代码。
 on:
   workflow_dispatch:
     inputs:
@@ -13,11 +9,10 @@ on:
         type: boolean
         default: false
 
-# 创建和删除 Release 需要仓库写权限
 permissions:
   contents: write
 
-# 同一时刻只允许一个抓图任务，避免手动触发和后端定时触发撞车
+# 同一时刻只跑一个抓图任务，防止手动和定时撞车
 concurrency:
   group: character-fetch
   cancel-in-progress: false
@@ -36,29 +31,24 @@ jobs:
         with:
           python-version: '3.13'
 
-      # 登录凭证放在仓库 Secret 里，这里只把它交给当前这一步
-      # CHARACTERS_URL 是线上的角色清单接口（免登录），抓图前先问它要启用中的角色；
-      # PUSHED_CHECK_URL 是只读历史编号接口；两个地址复用仓库 Secret SERVER_IP。
       - name: Fetch from pixiv
         env:
           PIXIV_PHPSESSID: ${{ secrets.PIXIV_PHPSESSID }}
           CHARACTERS_URL: http://${{ secrets.SERVER_IP }}/api/admin/push/characters/public
           PUSHED_CHECK_URL: http://${{ secrets.SERVER_IP }}/api/admin/push/pushed/check
         run: |
-          set -e
-          args=""
-          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}" = "true" ]; then
-            args="$args --dry-run"
+          set -euo pipefail
+          dry_run_flag=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            dry_run_flag="--dry-run"
           fi
-          python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" $args
+          python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" $dry_run_flag
 
-      # 日期按北京时间算，末尾的数字是当天的第几批：1 早上、2 中午、3 晚上。
-      # tag 形如 chars-20261209-2；同一批重复跑会覆盖同一个 Release，不会越积越多。
-      # 手动触发时按运行时刻归到最近的一批：09 点前算第 1 批，09~14 点算第 2 批，之后算第 3 批。
+      # 按北京时间分批（09 点前=1、09~14 点=2、之后=3），形如 chars-20261209-2
       - name: Compute release tag
-        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && hashFiles('characters.zip') != '' }}
+        if: ${{ !inputs.dry_run && hashFiles('characters.zip') != '' }}
         run: |
-          set -e
+          set -euo pipefail
           bj_hour=$(date -u -d '+8 hours' +%-H)
           slot=3
           if [ "$bj_hour" -lt 9 ]; then
@@ -68,9 +58,8 @@ jobs:
           fi
           echo "RELEASE_TAG=chars-$(date -u -d '+8 hours' +%Y%m%d)-$slot" >> "$GITHUB_ENV"
 
-      # 试跑不产出任何文件，直接结束
       - name: Create release
-        if: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && hashFiles('characters.zip') != '' }}
+        if: ${{ !inputs.dry_run && hashFiles('characters.zip') != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
@@ -78,20 +67,19 @@ jobs:
           files: characters.zip
           fail_on_unmatched_files: true
 
-      # 每次正式运行时删除 7 天以前的 chars-* Release，给 B 机保留 7 天取包窗口
+      # 清理 7 天前的 chars-* Release，与后端 7 天取包窗口对齐
       - name: Delete expired releases
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -e
+          set -euo pipefail
           cutoff=$(date -u -d '7 days ago' +%s)
           gh release list --limit 200 --json tagName,publishedAt \
-            --jq '.[] | select(.tagName | startswith("chars-")) | [.tagName, .publishedAt] | @tsv' > expired.tsv
-          while IFS=$'\t' read -r tag published; do
-            published_at=$(date -u -d "$published" +%s)
-            if [ "$published_at" -lt "$cutoff" ]; then
-              echo "删除过期 Release：$tag"
-              gh release delete "$tag" --yes --cleanup-tag
-            fi
-          done < expired.tsv
+            --jq '.[] | select(.tagName | startswith("chars-")) | [.tagName, .publishedAt] | @tsv' \
+            | while IFS=$'\t' read -r tag published; do
+                if [ "$(date -u -d "$published" +%s)" -lt "$cutoff" ]; then
+                  echo "删除过期 Release：$tag"
+                  gh release delete "$tag" --yes --cleanup-tag
+                fi
+              done
