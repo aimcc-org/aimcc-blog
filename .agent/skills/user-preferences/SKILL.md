@@ -1,3 +1,9 @@
+---
+name: user-preferences
+description: >-
+  每次对话开始时阅读，了解用户的沟通方式、教学节奏偏好、本地开发环境以及 Spring Boot 4.2.0 与代码风格技术约定。
+---
+
 # 用户偏好 Skill
 
 ## 何时使用

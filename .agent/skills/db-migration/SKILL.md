@@ -1,3 +1,9 @@
+---
+name: db-migration
+description: >-
+  当需要新增或修改数据库表结构时使用，规范 Flyway 迁移文件命名、版本递增以及 checksum mismatch 的处理方式。
+---
+
 # 数据库变更 Skill
 
 ## 何时使用
@@ -6,7 +12,7 @@
 
 ## 规则
 
-改表一律新增迁移文件：`server/src/main/resources/db/migration/V<下一个版本号>__<描述>.sql`
+改表一律新增迁移文件：`server/blog-migration/src/main/resources/db/migration/V<下一个版本号>__<描述>.sql`
 
 注意：版本号后是**双下划线**。
 
@@ -20,15 +26,15 @@
 
 ### Flyway 工作方式
 
-应用每次启动，Flyway 会自动检查 `flyway_schema_history` 表，执行所有未跑过的迁移。本地/线上自动同步，不用手动 SQL。
+部署或本地通过 `blog-migration` 执行器启动时，Flyway 会自动检查 `flyway_schema_history` 表，执行所有未跑过的迁移。本地/线上自动同步，不用手动 SQL。
 
 ### 新增迁移文件
 
-版本号递增：V5、V6、V7...
+版本号递增：V9、V10、V11...（以当前 `db/migration/` 目录下最大版本号 + 1 为准）
 
 文件名示例：
-- `V5__add_article_summary.sql`
-- `V6__create_tag_table.sql`
+- `V9__add_article_summary.sql`
+- `V10__create_tag_table.sql`
 
 ### checksum mismatch 怎么办
 

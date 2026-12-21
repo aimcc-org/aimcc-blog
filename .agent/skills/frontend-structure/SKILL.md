@@ -1,3 +1,9 @@
+---
+name: frontend-structure
+description: >-
+  在创建、移动、编辑或审查前端代码、Astro 配置、前端依赖、内容、主题、布局、模板、profile 配置或前端构建脚本之前使用，规范 front/ 工作区边界与架构约定。
+---
+
 # 前端结构 Skill
 
 ## 何时使用

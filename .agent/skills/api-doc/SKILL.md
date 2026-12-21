@@ -1,3 +1,9 @@
+---
+name: api-doc
+description: >-
+  修改后端接口（新增、修改或删除 Controller、DTO、VO）后使用，规范如何重新导出并检查合并后的 server/openapi.json 接口文档。
+---
+
 # 接口文档 Skill
 
 ## 何时使用

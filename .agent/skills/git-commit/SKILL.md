@@ -1,3 +1,9 @@
+---
+name: git-commit
+description: >-
+  在本仓库中准备或创建 Git 提交之前使用，规范提交消息格式 type(scope): subject、scope 选择、提交流程与 Husky hooks 约束。
+---
+
 # Git 提交 Skill
 
 ## 何时使用
