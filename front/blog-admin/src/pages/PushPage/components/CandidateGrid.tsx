@@ -17,6 +17,8 @@ const DEFAULT_COLUMN_COUNT = 2;
 
 interface CandidateGridProps {
   candidates: PushCandidate[];
+  isToday: boolean;
+  dateLabel: string;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -122,6 +124,8 @@ function CandidateCard({
 /** 候选瀑布流：原比例定列分发，滚动到底自动加载下一页 */
 export default function CandidateGrid({
   candidates,
+  isToday,
+  dateLabel,
   loading,
   loadingMore,
   hasMore,
@@ -184,9 +188,12 @@ export default function CandidateGrid({
   }
 
   if (candidates.length === 0) {
+    const emptyText = isToday
+      ? "今天还没有候选图，点右上角刷新或等抓图任务跑一轮"
+      : `${dateLabel}没有待看候选图（可能已全部收藏或当天未抓取）`;
     return (
       <div className="push-admin__state">
-        <Empty description="今天还没有候选图，点右上角刷新或等抓图任务跑一轮" />
+        <Empty description={emptyText} />
       </div>
     );
   }

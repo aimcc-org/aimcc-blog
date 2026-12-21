@@ -1,4 +1,4 @@
-import { adminFetch } from "./request";
+import { adminFetch } from "./request.ts";
 import type {
   PushCandidate,
   PushCharacter,
@@ -12,10 +12,18 @@ import type {
  * 图片地址是后端返回的完整 /api/admin/push/images/...，直接放进 <img src>。
  */
 export const pushService = {
-  listCandidates: (page: number, size: number) =>
-    adminFetch<PushPageResult<PushCandidate>>(
-      `/push/candidates?page=${page}&size=${size}`,
-    ),
+  listCandidates: (page: number, size: number, date?: string) => {
+    const params = new URLSearchParams({
+      page: String(page),
+      size: String(size),
+    });
+    if (date) {
+      params.set("date", date);
+    }
+    return adminFetch<PushPageResult<PushCandidate>>(
+      `/push/candidates?${params.toString()}`,
+    );
+  },
 
   collect: (candidateId: number) =>
     adminFetch<number>(`/push/candidates/${candidateId}/collect`, {

@@ -4,6 +4,7 @@ import { useCandidates } from "@/hooks/useCandidates";
 import { useCharacters } from "@/hooks/useCharacters";
 import { useUpload } from "@/hooks/useUpload";
 import CandidateGrid from "./CandidateGrid";
+import DateFilterBar from "./DateFilterBar";
 import UploadDrawer from "./UploadDrawer";
 import CharacterDrawer from "./CharacterDrawer";
 import "../styles/push.css";
@@ -16,18 +17,23 @@ export default function PushPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
 
+  const { selectedDateOption } = candidates;
+  const summaryPrefix = selectedDateOption.isToday
+    ? "今日"
+    : `${selectedDateOption.displayName}（${selectedDateOption.value}）`;
+
   return (
     <div className="push-admin">
       <header className="push-admin__header">
-        <div>
+        <div className="push-admin__heading">
           <Typography.Title level={3} style={{ margin: 0 }}>
             角色图推送
           </Typography.Title>
           <Typography.Text type="secondary">
-            今日 {candidates.total} 张候选，收藏后长期保留。
+            {summaryPrefix} {candidates.total} 张候选，收藏后长期保留。
           </Typography.Text>
         </div>
-        <Space wrap>
+        <Space wrap className="push-admin__actions">
           <Button
             onClick={() => void candidates.reload()}
             loading={candidates.loading}
@@ -41,12 +47,20 @@ export default function PushPage() {
         </Space>
       </header>
 
+      <DateFilterBar
+        options={candidates.dateOptions}
+        selectedDate={candidates.selectedDate}
+        onSelect={candidates.selectDate}
+      />
+
       {candidates.error && (
         <Alert type="error" message={candidates.error} showIcon />
       )}
 
       <CandidateGrid
         candidates={candidates.candidates}
+        isToday={selectedDateOption.isToday}
+        dateLabel={selectedDateOption.displayName}
         loading={candidates.loading}
         loadingMore={candidates.loadingMore}
         hasMore={candidates.hasMore}
