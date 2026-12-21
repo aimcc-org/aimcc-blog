@@ -2,6 +2,13 @@ import { Button, Empty, Image, Spin, Tag, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { PushCandidate } from "@/types/push";
+import {
+  distributeToShortestColumns,
+  estimateCardHeight,
+} from "@/utils/masonry";
+
+/** 候选卡片底部文字与操作区占列宽的近似比例，用于平衡最短列高度 */
+const CARD_FOOTER_HEIGHT_RATIO = 0.45;
 
 /** 列数断点按瀑布流容器实际宽度划分，与旧版响应式列数保持一致 */
 const COLUMN_BREAKPOINTS: ReadonlyArray<{
@@ -43,15 +50,6 @@ function computeColumnCount(width: number): number {
     }
   }
   return DEFAULT_COLUMN_COUNT;
-}
-
-/** 按顺序轮询把卡片固定分到各列；只依赖下标，追加时旧卡片不会换列 */
-function distributeToColumns<T>(items: T[], columnCount: number): T[][] {
-  const columns: T[][] = Array.from({ length: columnCount }, () => []);
-  items.forEach((item, index) => {
-    columns[index % columnCount].push(item);
-  });
-  return columns;
 }
 
 function CandidateCard({
@@ -136,7 +134,7 @@ export default function CandidateGrid({
 }: CandidateGridProps) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const [columnCount, setColumnCount] = useState(1);
+  const [columnCount, setColumnCount] = useState(DEFAULT_COLUMN_COUNT);
 
   const hasItems = candidates.length > 0;
 
@@ -157,7 +155,10 @@ export default function CandidateGrid({
   }, [hasItems]);
 
   const columns = useMemo(
-    () => distributeToColumns(candidates, columnCount),
+    () =>
+      distributeToShortestColumns(candidates, columnCount, (candidate) =>
+        estimateCardHeight(candidate, CARD_FOOTER_HEIGHT_RATIO),
+      ),
     [candidates, columnCount],
   );
 

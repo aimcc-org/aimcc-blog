@@ -1,5 +1,10 @@
 import "./styles/collection-wall.less";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DEFAULT_ASPECT_HEIGHT,
+  distributeToShortestColumns,
+  estimateCardHeight,
+} from "../../lib/masonry";
 
 /** 每页固定 20 条：图都是原图，一次拉太多会把带宽和浏览器连接打满 */
 const PAGE_SIZE = 20;
@@ -84,15 +89,6 @@ function computeColumnCount(width: number): number {
     }
   }
   return DEFAULT_COLUMN_COUNT;
-}
-
-/** 按顺序轮询把槽位固定分到各列；只依赖下标，追加数据时旧卡片不会换列 */
-function distributeToColumns<T>(items: T[], columnCount: number): T[][] {
-  const columns: T[][] = Array.from({ length: columnCount }, () => []);
-  items.forEach((item, index) => {
-    columns[index % columnCount].push(item);
-  });
-  return columns;
 }
 
 /** 网格槽位：真实收藏卡或加载骨架，统一参与定列分发 */
@@ -204,9 +200,14 @@ export default function CollectionWall() {
 
         const records = body.data?.records ?? [];
         setTotal(body.data?.total ?? 0);
-        setCollections((previous) =>
-          replace ? records : [...previous, ...records],
-        );
+        setCollections((previous) => {
+          if (replace) {
+            return records;
+          }
+          const existingIds = new Set(previous.map((item) => item.id));
+          const fresh = records.filter((item) => !existingIds.has(item.id));
+          return [...previous, ...fresh];
+        });
         setPage(targetPage);
 
         const loadedCount = targetPage * PAGE_SIZE;
@@ -227,9 +228,12 @@ export default function CollectionWall() {
     [],
   );
 
-  // 切换角色时回到第一页并清空旧列表
+  // 切换角色时回到第一页并清空旧列表，避免加载骨架屏挂在旧角色图片下方
   useEffect(() => {
     setPreviewIndex(null);
+    setCollections([]);
+    setHasMore(false);
+    setReachedLimit(false);
     void loadPage(activeId, 1, true);
   }, [activeId, loadPage]);
 
@@ -325,7 +329,12 @@ export default function CollectionWall() {
   }, [collections, loading]);
 
   const columns = useMemo(
-    () => distributeToColumns(slots, columnCount),
+    () =>
+      distributeToShortestColumns(slots, columnCount, (slot) =>
+        slot.kind === "skeleton"
+          ? DEFAULT_ASPECT_HEIGHT
+          : estimateCardHeight(slot.item),
+      ),
     [slots, columnCount],
   );
 
