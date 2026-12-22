@@ -1,4 +1,13 @@
-import { Button, Drawer, Empty, Spin, Switch, Tag, Typography } from "antd";
+import {
+  Button,
+  Drawer,
+  Empty,
+  Modal,
+  Spin,
+  Switch,
+  Tag,
+  Typography,
+} from "antd";
 import { useState } from "react";
 import type { PushCharacter, PushCharacterPayload } from "@/types/push";
 import CharacterForm from "./CharacterForm";
@@ -36,67 +45,83 @@ export default function CharacterDrawer({
     formTarget && formTarget !== "new" ? formTarget : null;
 
   return (
-    <Drawer
-      title="角色管理"
-      open={open}
-      onClose={onClose}
-      width={480}
-      extra={
-        formTarget === null ? (
+    <>
+      <Drawer
+        title="角色管理"
+        open={open}
+        onClose={() => {
+          setFormTarget(null);
+          onClose();
+        }}
+        width={480}
+        extra={
           <Button type="primary" onClick={() => setFormTarget("new")}>
             新增角色
           </Button>
-        ) : undefined
-      }
-    >
-      {formTarget !== null && (
-        <CharacterForm
-          key={editingCharacter?.id ?? "new"}
-          initial={editingCharacter}
-          saving={saving}
-          onSubmit={(payload) => onSave(editingCharacter?.id ?? null, payload)}
-          onCancel={() => setFormTarget(null)}
-        />
-      )}
-
-      {loading ? (
-        <div className="push-admin__state">
-          <Spin />
-        </div>
-      ) : characters.length === 0 ? (
-        <Empty description="还没有角色" />
-      ) : (
-        <ul className="push-character-list">
-          {characters.map((character) => (
-            <li className="push-character-item" key={character.id}>
-              <div className="push-character-item__info">
-                <div className="push-character-item__name">
-                  {character.name}
-                  <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                    每次 {character.fetchLimit ?? 10} 张
-                  </Tag>
-                  {character.enabled !== 1 && <Tag>已停用</Tag>}
+        }
+      >
+        {loading ? (
+          <div className="push-admin__state">
+            <Spin />
+          </div>
+        ) : characters.length === 0 ? (
+          <Empty description="还没有角色" />
+        ) : (
+          <ul className="push-character-list">
+            {characters.map((character) => (
+              <li className="push-character-item" key={character.id}>
+                <div className="push-character-item__info">
+                  <div className="push-character-item__name">
+                    {character.name}
+                    <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                      每次 {character.fetchLimit ?? 10} 张
+                    </Tag>
+                    {character.enabled !== 1 && <Tag>已停用</Tag>}
+                  </div>
+                  <Typography.Text type="secondary" ellipsis>
+                    {[character.series, character.code]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Typography.Text>
                 </div>
-                <Typography.Text type="secondary" ellipsis>
-                  {[character.series, character.code]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Typography.Text>
-              </div>
-              <div className="push-character-item__actions">
-                <Switch
-                  checked={character.enabled === 1}
-                  loading={pendingId === character.id}
-                  onChange={() => onToggle(character)}
-                />
-                <Button size="small" onClick={() => setFormTarget(character)}>
-                  编辑
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Drawer>
+                <div className="push-character-item__actions">
+                  <Switch
+                    checked={character.enabled === 1}
+                    loading={pendingId === character.id}
+                    onChange={() => onToggle(character)}
+                  />
+                  <Button size="small" onClick={() => setFormTarget(character)}>
+                    编辑
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Drawer>
+
+      <Modal
+        open={formTarget !== null}
+        title={
+          editingCharacter ? `编辑角色：${editingCharacter.name}` : "新增角色"
+        }
+        footer={null}
+        width={440}
+        destroyOnHidden
+        onCancel={() => setFormTarget(null)}
+      >
+        {formTarget !== null && (
+          <CharacterForm
+            key={editingCharacter?.id ?? "new"}
+            initial={editingCharacter}
+            saving={saving}
+            onSubmit={(payload) =>
+              onSave(editingCharacter?.id ?? null, payload)
+            }
+            onCancel={() => setFormTarget(null)}
+          />
+        )}
+      </Modal>
+    </>
   );
 }

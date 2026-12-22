@@ -305,15 +305,18 @@
   flex-shrink: 0;
 }
 
-.push-character-form {
-  border: 1px solid var(--ant-color-border, #d9d9d9);
-  border-radius: 10px;
-  padding: 16px;
-  margin-bottom: 16px;
+.push-character-modal-form {
+  margin-top: 12px;
+  margin-bottom: 0;
 }
 
 .push-character-form__switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.push-character-form__actions {
+  justify-content: flex-end;
+  margin-top: 6px;
 }
