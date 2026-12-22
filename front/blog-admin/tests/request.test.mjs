@@ -3,11 +3,8 @@ import test from "node:test";
 import { adminRequest, AdminApiError } from "../src/services/request.ts";
 function mockSession(t) {
   const entries = new Map([["aimcc.admin.token", "test-token"]]);
-  const previous = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "sessionStorage",
-  );
-  Object.defineProperty(globalThis, "sessionStorage", {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: {
       getItem: (key) => entries.get(key) ?? null,
@@ -16,8 +13,8 @@ function mockSession(t) {
     },
   });
   t.after(() => {
-    if (previous) Object.defineProperty(globalThis, "sessionStorage", previous);
-    else delete globalThis.sessionStorage;
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
   });
   return entries;
 }
