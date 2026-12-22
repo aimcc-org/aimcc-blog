@@ -6,6 +6,7 @@ import com.aimcc.blog.dto.PushCollectRequest;
 import com.aimcc.blog.dto.PushCollectionVO;
 import com.aimcc.blog.dto.PushedCheckRequest;
 import com.aimcc.blog.dto.PushedCheckVO;
+import com.aimcc.blog.service.PushImportService;
 import com.aimcc.blog.service.PushService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,8 @@ public class AdminPushController {
 
     private final PushService pushService;
 
+    private final PushImportService pushImportService;
+
     /** 某一天的候选图（还没收藏也没过期的），按页返回；不传 date 就是今天 */
     @GetMapping("/candidates")
     public ApiResult<Page<PushCandidateVO>> candidates(
@@ -54,6 +57,15 @@ public class AdminPushController {
     @PostMapping("/pushed/check")
     public ApiResult<PushedCheckVO> checkPushed(@RequestBody(required = false) PushedCheckRequest request) {
         return ApiResult.ok(pushService.checkPushed(request));
+    }
+
+    /** 接收 GitHub 抓图任务直传的 zip 图包并立即入库 */
+    @PostMapping("/batches/upload")
+    public ApiResult<Integer> uploadBatch(
+            @RequestParam String releaseTag,
+            @RequestParam("file") MultipartFile file) {
+        int imported = pushImportService.importUploadedBatch(releaseTag, file);
+        return ApiResult.ok(imported);
     }
 
     /** 收藏一张候选图 */

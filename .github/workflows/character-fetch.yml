@@ -1,6 +1,6 @@
 name: Fetch character images
 
-# 由后端定时触发或手动运行；在海外 runner 抓 Pixiv 图并产出 chars-* Release，不提交代码。
+# 由后端定时触发或手动运行；在海外 runner 抓 Pixiv 图并打包 zip，直接上传到服务器入库。
 on:
   workflow_dispatch:
     inputs:
@@ -8,9 +8,10 @@ on:
         description: '试跑：只搜索不下载，用来验证登录凭证和角色标签'
         type: boolean
         default: false
-
-permissions:
-  contents: write
+      max_pages:
+        description: '每个角色最多向后翻几页（默认 5，防触发 429）'
+        type: string
+        default: '5'
 
 # 同一时刻只跑一个抓图任务，防止手动和定时撞车
 concurrency:
@@ -42,10 +43,11 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             dry_run_flag="--dry-run"
           fi
-          python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" $dry_run_flag
+          max_pages="${{ inputs.max_pages || '5' }}"
+          python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" --max-pages "$max_pages" $dry_run_flag
 
-      # 按北京时间分批（09 点前=1、09~14 点=2、之后=3），形如 chars-20261209-2
-      - name: Compute release tag
+      # 按北京时间分批（09 点前=1、09~14 点=2、之后=3），形如 chars-20261222-2
+      - name: Compute batch tag
         if: ${{ !inputs.dry_run && hashFiles('characters.zip') != '' }}
         run: |
           set -euo pipefail
@@ -58,28 +60,15 @@ jobs:
           fi
           echo "RELEASE_TAG=chars-$(date -u -d '+8 hours' +%Y%m%d)-$slot" >> "$GITHUB_ENV"
 
-      - name: Create release
+      # 直接上传 zip 到服务器并立即入库，不再经 GitHub Release 中转
+      - name: Upload batch to server
         if: ${{ !inputs.dry_run && hashFiles('characters.zip') != '' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG }}
-          files: characters.zip
-          fail_on_unmatched_files: true
-
-      # 清理 7 天前的 chars-* Release，与后端 7 天取包窗口对齐
-      - name: Delete expired releases
-        if: ${{ !inputs.dry_run }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cutoff=$(date -u -d '7 days ago' +%s)
-          gh release list --limit 200 --json tagName,publishedAt \
-            --jq '.[] | select(.tagName | startswith("chars-")) | [.tagName, .publishedAt] | @tsv' \
-            | while IFS=$'\t' read -r tag published; do
-                if [ "$(date -u -d "$published" +%s)" -lt "$cutoff" ]; then
-                  echo "删除过期 Release：$tag"
-                  gh release delete "$tag" --yes --cleanup-tag
-                fi
-              done
+          response=$(curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 10 --max-time 300 \
+            -X POST "http://${{ secrets.SERVER_IP }}/api/admin/push/batches/upload" \
+            -F "releaseTag=${RELEASE_TAG}" \
+            -F "file=@characters.zip")
+          echo "服务器响应：$response"
+          echo "$response" | grep -q '"code":200'

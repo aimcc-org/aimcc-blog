@@ -40,7 +40,6 @@ push:
   import:
     enabled: ${PUSH_IMPORT_ENABLED:false}
     image-dir: ${IMAGE_DIR:/data/images}
-    repo: aimcc-org/aimcc-blog
     candidate-ttl-days: 7
   # 历史图片宽高一次性回填：默认关闭，只由 compose 里的 backfill one-shot 容器用环境变量打开。
   # apply=false 时只扫描统计不写库，确认报告后再用 PUSH_BACKFILL_APPLY=true 正式更新。

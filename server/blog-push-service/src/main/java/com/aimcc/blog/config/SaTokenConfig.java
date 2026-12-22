@@ -20,6 +20,9 @@ public class SaTokenConfig implements WebMvcConfigurer {
     /** 已推送作品编号查询，只有只读查询，供 GitHub 抓图任务免登录调用 */
     private static final String PUBLIC_PUSHED_CHECK_PATH = "/admin/push/pushed/check";
 
+    /** 抓图批次直传接口，供 GitHub 抓图任务直接上传图包 */
+    private static final String BATCH_UPLOAD_PATH = "/admin/push/batches/upload";
+
     /**
      * /admin/** 全部验 token，约定的公开只读路径、图片静态资源和接口文档免刷卡。
      * 文档放行是因为 Swagger UI 不会带 token；生产环境用 SPRINGDOC_ENABLED=false 把文档整体关掉。
@@ -35,6 +38,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
                         PUBLIC_CHARACTERS_PATH,
                         // 作品历史编号查询：只返回编号是否已存在，不包含写操作
                         PUBLIC_PUSHED_CHECK_PATH,
+                        // 抓图任务直传图包：供 GitHub Actions 直接上传入库
+                        BATCH_UPLOAD_PATH,
                         "/admin/v3/api-docs",
                         "/admin/v3/api-docs/**",
                         "/admin/swagger-ui.html",

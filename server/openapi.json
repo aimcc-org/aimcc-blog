@@ -417,6 +417,54 @@
         }
       }
     },
+    "/admin/push/batches/upload": {
+      "post": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "uploadBatch",
+        "parameters": [
+          {
+            "name": "releaseTag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/push/pushed/check": {
       "post": {
         "tags": [
@@ -1207,6 +1255,10 @@
             "type": "integer",
             "format": "int32"
           },
+          "fetchLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
           "enabled": {
             "type": "integer",
             "format": "int32"
@@ -1443,6 +1495,10 @@
             "type": "string"
           },
           "sort": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fetchLimit": {
             "type": "integer",
             "format": "int32"
           },

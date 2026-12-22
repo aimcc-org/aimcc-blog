@@ -16,6 +16,14 @@ spring:
             connect-timeout: 3000
             response-timeout: 10s
           routes:
+            # 抓图批次 zip 直传：国内小带宽上传大包耗时较长，单独放宽到 5 分钟超时
+            - id: push-batch-upload
+              uri: http://${PUSH_ADDRESS:localhost:8082}
+              order: -4
+              predicates:
+                - Path=/api/admin/push/batches/upload
+              metadata:
+                response-timeout: 300000
             # 角色图推送：图片文件只在跑推送任务的机器上一份，所以 /api/admin/push/**
             # 必须固定指向那台机器的 push 服务，不能参与 lb 轮询。
             # order 更小，优先于下面的内容域路由匹配。
