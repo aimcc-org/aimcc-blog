@@ -33,6 +33,9 @@ public class PushCharacter {
     /** 排序号：排前面的角色优先 */
     private Integer sort;
 
+    /** 每次抓取目标张数（1~50） */
+    private Integer fetchLimit;
+
     /** 是否启用：0停用 1启用 */
     private Integer enabled;
 

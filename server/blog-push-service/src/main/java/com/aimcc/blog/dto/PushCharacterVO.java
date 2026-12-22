@@ -26,6 +26,9 @@ public class PushCharacterVO {
     /** 排序号 */
     private Integer sort;
 
+    /** 每次抓取目标张数 */
+    private Integer fetchLimit;
+
     /** 是否启用：0停用 1启用 */
     private Integer enabled;
 }

@@ -30,6 +30,8 @@ export interface PushCharacter {
   series: string;
   searchTag: string;
   sort: number;
+  /** 每次抓取目标张数（1~50） */
+  fetchLimit: number;
   enabled: number;
 }
 
@@ -47,6 +49,7 @@ export interface PushCharacterPayload {
   series: string;
   searchTag: string;
   sort: number;
+  fetchLimit: number;
   enabled: number;
 }
 

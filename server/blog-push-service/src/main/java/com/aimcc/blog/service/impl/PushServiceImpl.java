@@ -77,6 +77,11 @@ public class PushServiceImpl implements PushService {
 
     private static final int MAX_NOTE_LENGTH = 500;
 
+    /** 角色每次抓取张数的默认值与允许范围 */
+    private static final int DEFAULT_FETCH_LIMIT = 10;
+    private static final int MIN_FETCH_LIMIT = 1;
+    private static final int MAX_FETCH_LIMIT = 50;
+
     /** 每次请求允许检查的最大编号数，限制免登录接口的查询规模 */
     private static final int MAX_PIXIV_IDS_PER_REQUEST = 2000;
 
@@ -560,6 +565,11 @@ public class PushServiceImpl implements PushService {
         vo.setSeries(character.getSeries());
         vo.setSearchTag(character.getSearchTag());
         vo.setSort(character.getSort());
+        Integer fetchLimit = character.getFetchLimit();
+        if (fetchLimit == null) {
+            fetchLimit = DEFAULT_FETCH_LIMIT;
+        }
+        vo.setFetchLimit(fetchLimit);
         vo.setEnabled(character.getEnabled());
         return vo;
     }
@@ -615,6 +625,11 @@ public class PushServiceImpl implements PushService {
         if (isBlank(request.getSearchTag())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "搜索标签不能为空");
         }
+        Integer fetchLimit = request.getFetchLimit();
+        if (fetchLimit != null && (fetchLimit < MIN_FETCH_LIMIT || fetchLimit > MAX_FETCH_LIMIT)) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "每次抓取张数必须在 " + MIN_FETCH_LIMIT + "~" + MAX_FETCH_LIMIT + " 之间");
+        }
     }
 
     private void applyCharacterFields(PushCharacter character, PushCharacterRequest request) {
@@ -629,6 +644,11 @@ public class PushServiceImpl implements PushService {
             sort = request.getSort();
         }
         character.setSort(sort);
+        int fetchLimit = DEFAULT_FETCH_LIMIT;
+        if (request.getFetchLimit() != null) {
+            fetchLimit = request.getFetchLimit();
+        }
+        character.setFetchLimit(fetchLimit);
         int enabled = 1;
         if (request.getEnabled() != null) {
             enabled = request.getEnabled();

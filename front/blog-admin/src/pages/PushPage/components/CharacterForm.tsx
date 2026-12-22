@@ -23,6 +23,9 @@ export default function CharacterForm({
   const [series, setSeries] = useState(initial?.series ?? "");
   const [searchTag, setSearchTag] = useState(initial?.searchTag ?? "");
   const [sort, setSort] = useState<number>(initial?.sort ?? 0);
+  const [fetchLimit, setFetchLimit] = useState<number>(
+    initial?.fetchLimit ?? 10,
+  );
   const [enabled, setEnabled] = useState<number>(initial?.enabled ?? 1);
 
   async function handleSubmit() {
@@ -35,6 +38,7 @@ export default function CharacterForm({
       series: series.trim(),
       searchTag: searchTag.trim(),
       sort,
+      fetchLimit,
       enabled: isEdit ? enabled : 1,
     };
     const ok = await onSubmit(payload);
@@ -85,6 +89,17 @@ export default function CharacterForm({
           <InputNumber
             value={sort}
             onChange={(value) => setSort(value ?? 0)}
+            style={{ width: "100%" }}
+          />
+        </div>
+        <div>
+          <label className="push-form__label">每次抓取张数（1~50）</label>
+          <InputNumber
+            min={1}
+            max={50}
+            precision={0}
+            value={fetchLimit}
+            onChange={(value) => setFetchLimit(value ?? 10)}
             style={{ width: "100%" }}
           />
         </div>

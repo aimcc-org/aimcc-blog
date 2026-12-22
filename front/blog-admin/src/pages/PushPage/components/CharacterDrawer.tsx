@@ -72,6 +72,9 @@ export default function CharacterDrawer({
               <div className="push-character-item__info">
                 <div className="push-character-item__name">
                   {character.name}
+                  <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                    每次 {character.fetchLimit ?? 10} 张
+                  </Tag>
                   {character.enabled !== 1 && <Tag>已停用</Tag>}
                 </div>
                 <Typography.Text type="secondary" ellipsis>

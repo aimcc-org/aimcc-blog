@@ -23,6 +23,9 @@ public class PushCharacterRequest {
     /** 排序号，不传按 0 */
     private Integer sort;
 
+    /** 每次抓取目标张数（1~50），不传按 10 */
+    private Integer fetchLimit;
+
     /** 是否启用：0停用 1启用，不传按启用 */
     private Integer enabled;
 }

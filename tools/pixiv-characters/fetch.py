@@ -33,6 +33,9 @@ REQUEST_TIMEOUT_SECONDS = 30
 # 请求线上角色清单的超时：接口不可用时本次任务停止，不使用旧清单
 CHARACTERS_API_TIMEOUT_SECONDS = 20
 PUSHED_CHECK_TIMEOUT_SECONDS = 20
+# 每个角色默认目标新图数与最大翻页深度（防无限翻页触发 429）
+DEFAULT_FETCH_LIMIT = 10
+DEFAULT_MAX_PAGES = 5
 
 
 def build_headers(session_id):
@@ -59,14 +62,14 @@ def http_get(url, headers):
     return content
 
 
-def search(session_id, tag):
-    """搜一页（48 条左右），返回作品列表。"""
+def search(session_id, tag, page=1):
+    """搜指定页（每页约 48 条），返回作品列表。"""
     encoded = urllib.parse.quote(tag, safe="")
     params = {}
     params["word"] = tag
     params["order"] = "popular_d"
     params["mode"] = "safe"
-    params["p"] = "1"
+    params["p"] = str(page)
     params["s_mode"] = "s_tag"
     params["type"] = "illust_and_ugoira"
     params["lang"] = "ja"
@@ -187,41 +190,127 @@ def normalize_pixiv_id(value):
     return str(pixiv_id)
 
 
-def search_character_candidates(character, session_id, seen_ids):
-    """只搜索并筛选一个角色，不下载；跨角色的编号只归给先搜索到的角色。"""
-    tag = character["tag"]
-    # 主标签搜不到时，依次试备用标签，用第一个有结果的
-    tags_to_try = [tag]
+def parse_fetch_limit(value):
+    """把后端返回的 fetchLimit 规范成正整数；缺失或非法时回退默认值。"""
+    if isinstance(value, bool) or value is None:
+        return DEFAULT_FETCH_LIMIT
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_FETCH_LIMIT
+    if limit <= 0:
+        return DEFAULT_FETCH_LIMIT
+    return limit
+
+
+def search_character_candidates(character, session_id, seen_ids, pushed_check_url, max_pages):
+    """按配额动态翻页搜索并过滤一个角色的未推送候选图。
+
+    流程：从第 1 页起逐页搜索 → 过滤 R-18/动图/跨角色重复 → 调后端历史去重接口；
+    凑够 character["fetch_limit"] 张新图、翻到底（接口返回空）或达到 max_pages 上限时停止。
+    """
+    target_limit = parse_fetch_limit(character.get("fetch_limit"))
+    tags_to_try = [character["tag"]]
     tags_to_try.extend(character.get("alt_tags", []))
-    items = []
+
     matched_tag = ""
+    first_page_items = []
     for candidate_tag in tags_to_try:
-        items = search(session_id, candidate_tag)
+        first_page_items = search(session_id, candidate_tag, page=1)
         if len(tags_to_try) > 1:
-            print("  标签「%s」返回 %d 条" % (candidate_tag, len(items)))
-        if len(items) > 0:
+            print("  标签「%s」第 1 页返回 %d 条" % (candidate_tag, len(first_page_items)))
+        if len(first_page_items) > 0:
             matched_tag = candidate_tag
             break
         time.sleep(REQUEST_INTERVAL_SECONDS)
-    candidates = pick(items, matched_tag, seen_ids)
-    valid_candidates = []
+
+    selected = []
     role_seen_ids = set()
-    for item in candidates:
-        pixiv_id = normalize_pixiv_id(item.get("id"))
-        if pixiv_id is None:
-            print("  跳过编号无效的作品：%s" % item.get("id"))
+    total_results = 0
+    total_acceptable = 0
+    total_already_pushed = 0
+    pages_fetched = 0
+    history_check_ok = True
+
+    if matched_tag == "":
+        return {
+            "character": character,
+            "items": selected,
+            "result_count": 0,
+            "acceptable_count": 0,
+            "already_pushed_count": 0,
+            "pages_fetched": 0,
+            "target_limit": target_limit,
+            "history_check_ok": True,
+        }
+
+    for page in range(1, max_pages + 1):
+        if page == 1:
+            items = first_page_items
+        else:
+            time.sleep(REQUEST_INTERVAL_SECONDS)
+            items = search(session_id, matched_tag, page=page)
+
+        pages_fetched = page
+        total_results += len(items)
+        if len(items) == 0:
+            print("  第 %d 页无更多结果，停止翻页" % page)
+            break
+
+        picked = pick(items, matched_tag, seen_ids)
+        page_candidates = []
+        page_pixiv_ids = []
+        for item in picked:
+            pixiv_id = normalize_pixiv_id(item.get("id"))
+            if pixiv_id is None:
+                print("  跳过编号无效的作品：%s" % item.get("id"))
+                continue
+            if pixiv_id in role_seen_ids:
+                continue
+            role_seen_ids.add(pixiv_id)
+            page_candidates.append((pixiv_id, item))
+            page_pixiv_ids.append(pixiv_id)
+
+        total_acceptable += len(page_candidates)
+        if len(page_pixiv_ids) == 0:
+            print("  第 %d 页返回 %d 条，过滤后无新候选，继续翻页" % (page, len(items)))
             continue
-        if pixiv_id in role_seen_ids:
-            continue
-        role_seen_ids.add(pixiv_id)
-        valid_candidates.append(item)
-        seen_ids.add(item.get("id"))
+
+        page_unpushed_ids = set(page_pixiv_ids)
+        try:
+            page_unpushed_ids, _, _ = load_unpushed_ids_from_api(pushed_check_url, page_pixiv_ids)
+        except Exception as error:
+            history_check_ok = False
+            print("  [WARN] 第 %d 页历史记录查询失败，降级为不去重：%s" % (page, error))
+
+        page_new_count = 0
+        page_pushed_count = 0
+        for pixiv_id, item in page_candidates:
+            if pixiv_id not in page_unpushed_ids:
+                page_pushed_count += 1
+                continue
+            if len(selected) >= target_limit:
+                break
+            selected.append(item)
+            seen_ids.add(item.get("id"))
+            page_new_count += 1
+
+        total_already_pushed += page_pushed_count
+        print("  第 %d 页：返回 %d 条，合格 %d 张，已推过 %d 张，本页选中 %d 张（累计 %d/%d）" %
+              (page, len(items), len(page_candidates), page_pushed_count, page_new_count, len(selected), target_limit))
+
+        if len(selected) >= target_limit:
+            break
 
     return {
         "character": character,
-        "items": valid_candidates,
-        "result_count": len(items),
-        "acceptable_count": len(valid_candidates),
+        "items": selected,
+        "result_count": total_results,
+        "acceptable_count": total_acceptable,
+        "already_pushed_count": total_already_pushed,
+        "pages_fetched": pages_fetched,
+        "target_limit": target_limit,
+        "history_check_ok": history_check_ok,
     }
 
 
@@ -323,6 +412,7 @@ def load_characters_from_api(url):
         character["name"] = item.get("name", "")
         character["series"] = item.get("series", "")
         character["tag"] = item.get("searchTag", "")
+        character["fetch_limit"] = parse_fetch_limit(item.get("fetchLimit"))
         if character["id"] == "" or character["tag"] == "":
             print("  跳过不合格的角色记录：%s" % item)
             continue
@@ -386,8 +476,12 @@ def main():
     parser.add_argument("--pushed-check-url", default=os.environ.get("PUSHED_CHECK_URL", ""),
                         help="批量查询历史推送编号的接口")
     parser.add_argument("--out", default="out", help="输出目录")
+    parser.add_argument("--max-pages", type=int, default=DEFAULT_MAX_PAGES,
+                        help="每个角色最多向后翻几页，防止触发 429（默认 %d）" % DEFAULT_MAX_PAGES)
     parser.add_argument("--dry-run", action="store_true", help="只搜索不下载，用来验证登录和标签")
     args = parser.parse_args()
+
+    max_pages = max(1, args.max_pages)
 
     if args.characters_url == "":
         print("缺少环境变量 CHARACTERS_URL 或参数 --characters-url，无法取得角色清单")
@@ -418,58 +512,36 @@ def main():
     failed_characters = []
     successful_searches = 0
     search_results = []
-    # 搜索阶段记录作品归属，避免同一张图同时出现在两个角色下。
+    # 搜索阶段按角色动态翻页并调用历史去重，记录作品归属避免同一张图落入多个角色。
     seen_ids = set()
+    history_check_ok = True
     for character in selected_characters:
-        print("搜索 %s（%s）…" % (character["name"], character["tag"]))
+        print("搜索 %s（%s，目标 %d 张，最多翻 %d 页）…" %
+              (character["name"], character["tag"], character["fetch_limit"], max_pages))
         try:
-            result = search_character_candidates(character, session_id, seen_ids)
+            result = search_character_candidates(
+                character, session_id, seen_ids, args.pushed_check_url, max_pages)
         except Exception as error:
             print("  失败：%s" % error)
             failed_characters.append(character["name"])
             continue
+        if not result["history_check_ok"]:
+            history_check_ok = False
         search_results.append(result)
         successful_searches += 1
         time.sleep(REQUEST_INTERVAL_SECONDS)
 
-    # 只把通过 Pixiv 内容筛选和跨角色去重的编号发给后端。
-    pixiv_ids = []
-    pixiv_id_set = set()
-    for result in search_results:
-        for item in result["items"]:
-            pixiv_id = normalize_pixiv_id(item.get("id"))
-            if pixiv_id is not None and pixiv_id not in pixiv_id_set:
-                pixiv_ids.append(pixiv_id)
-                pixiv_id_set.add(pixiv_id)
-
-    history_check_ok = False
-    unpushed_ids = set(pixiv_ids)
-    try:
-        unpushed_ids, checked, pushed = load_unpushed_ids_from_api(args.pushed_check_url, pixiv_ids)
-        history_check_ok = True
-        print("历史记录查询：检查 %d 张，已推过 %d 张，未推过 %d 张" %
-              (checked, pushed, len(unpushed_ids)))
-    except Exception as error:
-        print("[WARN] 历史记录查询失败，降级为不去重；本次可能重新下载旧图：%s" % error)
-
     for result in search_results:
         character = result["character"]
-        candidates = result["items"]
-        new_candidates = []
-        already_pushed_count = 0
-        for item in candidates:
-            pixiv_id = normalize_pixiv_id(item.get("id"))
-            if not history_check_ok or pixiv_id in unpushed_ids:
-                new_candidates.append(item)
-            else:
-                already_pushed_count += 1
+        new_candidates = result["items"]
+        already_pushed_count = result["already_pushed_count"]
 
         total_already_pushed += already_pushed_count
         total_selected += len(new_candidates)
-        print("  接口返回 %d 条，过滤后合格 %d 张" %
-              (result["result_count"], result["acceptable_count"]))
-        print("  其中已推过 %d 张，本次取用 %d 张" %
-              (already_pushed_count, len(new_candidates)))
+        print("角色 %s：共翻 %d 页，返回 %d 条，合格 %d 张，已推过 %d 张，本次取用 %d/%d 张" %
+              (character["name"], result["pages_fetched"], result["result_count"],
+               result["acceptable_count"], already_pushed_count,
+               len(new_candidates), result["target_limit"]))
 
         if args.dry_run:
             continue
