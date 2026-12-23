@@ -156,24 +156,27 @@
   background: var(--ant-color-bg-container, #fff);
 }
 
-/* 图片区域：img 的 aspect-ratio 只在加载前占位；图片加载后浏览器按真实比例
-   显示，高度自适应、不裁切，外层框贴合图片，不会在下方留空白 */
+/* 图片区域：外层容器直接按后端真实宽高比占位（无宽高回退 3/4），
+   不依赖 Ant Design <Image> 内部 DOM 结构，加载前后高度完全锁定、0 跳动 */
 .push-card__media {
+  width: 100%;
+  aspect-ratio: var(--push-ar, 3 / 4);
   overflow: hidden;
   background: var(--ant-color-fill-quaternary, #f5f5f5);
 }
 
+.push-card__media .ant-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.push-card__media .ant-image-img,
 .push-card__image {
   display: block;
   width: 100%;
-}
-
-.push-card__image img {
-  display: block;
-  width: 100%;
-  height: auto;
-  /* --push-ar 由卡片按后端真实宽高注入；历史数据无宽高时回退 3/4 */
-  aspect-ratio: var(--push-ar, 3 / 4);
+  height: 100%;
+  object-fit: cover;
 }
 
 .push-load-sentinel {
