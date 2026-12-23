@@ -19,6 +19,7 @@ import com.aimcc.blog.mapper.PushCollectionMapper;
 import com.aimcc.blog.service.PushService;
 import com.aimcc.blog.util.ImageSize;
 import com.aimcc.blog.util.ImageSizeReader;
+import com.aimcc.blog.util.ThumbnailGenerator;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -215,8 +216,10 @@ public class PushServiceImpl implements PushService {
 
         String trimmedNote = normalizeNote(note);
 
-        // 第一步：把图片文件从候选目录挪到收藏目录。文件操作没法回滚，所以放在数据库写入之前
+        // 第一步：把图片文件从候选目录挪到收藏目录（缩略图同步挪动）
         String collectionPath = moveImageToCollection(candidate);
+        Path rootDir = Path.of(pushImportProperties.getImageDir());
+        ThumbnailGenerator.moveQuietly(rootDir, candidate.getImagePath(), collectionPath);
 
         // 第二步：写收藏记录，并把候选图标记为已收藏。两步在同一个事务里，要么都成功要么都不写
         PushCollection collection = new PushCollection();
@@ -306,12 +309,14 @@ public class PushServiceImpl implements PushService {
         }
         pushCollectionMapper.deleteById(id);
         // 先删记录再删文件：文件删失败只是留下一个孤儿文件，记录还在的话反而更糟
-        Path file = Path.of(pushImportProperties.getImageDir()).resolve(collection.getImagePath());
+        Path rootDir = Path.of(pushImportProperties.getImageDir());
+        Path file = rootDir.resolve(collection.getImagePath());
         try {
             Files.deleteIfExists(file);
         } catch (IOException e) {
             log.warn("收藏记录已删除，但图片文件删不掉: {}", file, e);
         }
+        ThumbnailGenerator.deleteQuietly(rootDir, collection.getImagePath());
     }
 
     /**
@@ -351,6 +356,11 @@ public class PushServiceImpl implements PushService {
         collection.setTitle(titleOf(originalName));
         collection.setArtistName(null);
         collection.setImagePath(COLLECTION_DIR + "/" + fileName);
+        Path thumbFile = ThumbnailGenerator.generateQuietly(
+                Path.of(pushImportProperties.getImageDir()), collection.getImagePath());
+        if (thumbFile != null) {
+            writtenFiles.add(thumbFile);
+        }
         // 上传图同样在落盘后读文件头；读不到就留空，不影响上传结果
         ImageSize imageSize = ImageSizeReader.read(target).orElse(null);
         if (imageSize != null) {
@@ -526,7 +536,9 @@ public class PushServiceImpl implements PushService {
         vo.setPixivId(candidate.getPixivId());
         vo.setTitle(candidate.getTitle());
         vo.setArtistName(candidate.getArtistName());
+        Path imageDir = Path.of(pushImportProperties.getImageDir());
         vo.setImageUrl(PushImageConfig.IMAGE_URL_PREFIX + candidate.getImagePath());
+        vo.setThumbUrl(ThumbnailGenerator.resolveThumbUrl(imageDir, candidate.getImagePath()));
         vo.setWidth(candidate.getWidth());
         vo.setHeight(candidate.getHeight());
         vo.setPageUrl(PIXIV_WORK_URL + candidate.getPixivId());
@@ -545,7 +557,9 @@ public class PushServiceImpl implements PushService {
         vo.setPixivId(collection.getPixivId());
         vo.setTitle(collection.getTitle());
         vo.setArtistName(collection.getArtistName());
+        Path imageDir = Path.of(pushImportProperties.getImageDir());
         vo.setImageUrl(PushImageConfig.IMAGE_URL_PREFIX + collection.getImagePath());
+        vo.setThumbUrl(ThumbnailGenerator.resolveThumbUrl(imageDir, collection.getImagePath()));
         vo.setWidth(collection.getWidth());
         vo.setHeight(collection.getHeight());
         // 自己上传的图没有 pixiv 编号，拼出来会是 /artworks/null，所以只在有编号时给页面地址

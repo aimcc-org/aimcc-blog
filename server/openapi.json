@@ -1358,6 +1358,9 @@
           "imageUrl": {
             "type": "string"
           },
+          "thumbUrl": {
+            "type": "string"
+          },
           "width": {
             "type": "integer",
             "format": "int32"
@@ -1610,6 +1613,9 @@
             "type": "string"
           },
           "imageUrl": {
+            "type": "string"
+          },
+          "thumbUrl": {
             "type": "string"
           },
           "width": {

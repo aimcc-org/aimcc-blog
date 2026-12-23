@@ -2,8 +2,11 @@ package com.aimcc.blog.config;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.util.concurrent.TimeUnit;
 
 /**
  * 角色图推送：让图片可以通过网址访问。
@@ -36,7 +39,10 @@ public class PushImageConfig implements WebMvcConfigurer {
         if (!imageDir.endsWith("/")) {
             imageDir = imageDir + "/";
         }
+        // 图片文件名唯一且内容不变，配 30 天强缓存，手机二次查看 0 流量秒出
+        CacheControl cacheControl = CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic().immutable();
         registry.addResourceHandler(IMAGE_PATH_PATTERN)
-                .addResourceLocations("file:" + imageDir);
+                .addResourceLocations("file:" + imageDir)
+                .setCacheControl(cacheControl);
     }
 }

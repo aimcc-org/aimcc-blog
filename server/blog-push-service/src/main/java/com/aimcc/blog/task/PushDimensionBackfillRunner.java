@@ -8,6 +8,7 @@ import com.aimcc.blog.mapper.PushCandidateMapper;
 import com.aimcc.blog.mapper.PushCollectionMapper;
 import com.aimcc.blog.util.ImageSize;
 import com.aimcc.blog.util.ImageSizeReader;
+import com.aimcc.blog.util.ThumbnailGenerator;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
@@ -68,10 +69,12 @@ public class PushDimensionBackfillRunner implements ApplicationRunner {
 
         long candidateChanged = backfillCandidates(imageDir, batchSize, apply);
         long collectionChanged = backfillCollections(imageDir, batchSize, apply);
+        long thumbGenerated = backfillThumbnails(imageDir, batchSize, apply);
 
-        log.info("========== 图片宽高回填完成：候选{} {} 张，收藏{} {} 张 ==========",
+        log.info("========== 回填完成：候选宽高{} {} 张，收藏宽高{} {} 张，缩略图{} {} 张 ==========",
                 apply ? "实际更新" : "可更新(dry-run)", candidateChanged,
-                apply ? "实际更新" : "可更新(dry-run)", collectionChanged);
+                apply ? "实际更新" : "可更新(dry-run)", collectionChanged,
+                apply ? "已生成" : "待生成(dry-run)", thumbGenerated);
 
         // one-shot 进程：即使关掉 Web 容器，注册中心等组件仍可能留下非守护线程，
         // 回填结束后主动退出，让 B 机容器正常进入 Exited(0)
@@ -230,6 +233,73 @@ public class PushDimensionBackfillRunner implements ApplicationRunner {
         log.info("收藏回填结束：扫描 {}，{} {}，文件缺失 {}，无法解析 {}",
                 scanned, apply ? "实际更新" : "可更新(dry-run)", changed, missing, unreadable);
         return changed;
+    }
+
+    /**
+     * 为历史待看候选图和收藏图补生成缺失的缩略图（单线程逐张生成，兼容 2G 小内存）。
+     */
+    private long backfillThumbnails(Path imageDir, int batchSize, boolean apply) {
+        long generated = 0L;
+
+        long lastCandidateId = 0L;
+        while (true) {
+            LambdaQueryWrapper<PushCandidate> query = new LambdaQueryWrapper<>();
+            query.eq(PushCandidate::getStatus, PushCandidate.STATUS_PENDING);
+            query.gt(PushCandidate::getId, lastCandidateId);
+            query.orderByAsc(PushCandidate::getId);
+            query.last("LIMIT " + batchSize);
+            List<PushCandidate> batch = pushCandidateMapper.selectList(query);
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (PushCandidate candidate : batch) {
+                if (ensureThumbnail(imageDir, candidate.getImagePath(), apply)) {
+                    generated++;
+                }
+            }
+            lastCandidateId = batch.get(batch.size() - 1).getId();
+            if (batch.size() < batchSize) {
+                break;
+            }
+        }
+
+        long lastCollectionId = 0L;
+        while (true) {
+            LambdaQueryWrapper<PushCollection> query = new LambdaQueryWrapper<>();
+            query.gt(PushCollection::getId, lastCollectionId);
+            query.orderByAsc(PushCollection::getId);
+            query.last("LIMIT " + batchSize);
+            List<PushCollection> batch = pushCollectionMapper.selectList(query);
+            if (batch.isEmpty()) {
+                break;
+            }
+            for (PushCollection collection : batch) {
+                if (ensureThumbnail(imageDir, collection.getImagePath(), apply)) {
+                    generated++;
+                }
+            }
+            lastCollectionId = batch.get(batch.size() - 1).getId();
+            if (batch.size() < batchSize) {
+                break;
+            }
+        }
+
+        return generated;
+    }
+
+    private boolean ensureThumbnail(Path imageDir, String imagePath, boolean apply) {
+        if (imagePath == null || imagePath.isBlank()) {
+            return false;
+        }
+        Path source = imageDir.resolve(imagePath);
+        Path thumb = imageDir.resolve(ThumbnailGenerator.thumbRelativePath(imagePath));
+        if (!Files.exists(source) || Files.exists(thumb)) {
+            return false;
+        }
+        if (!apply) {
+            return true;
+        }
+        return ThumbnailGenerator.generateQuietly(imageDir, imagePath) != null;
     }
 
     /**

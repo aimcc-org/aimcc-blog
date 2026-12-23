@@ -31,8 +31,11 @@ public class PushCollectionVO {
     /** 画师名 */
     private String artistName;
 
-    /** 图片访问地址（不登录也能打开） */
+    /** 原图访问地址（不登录也能打开） */
     private String imageUrl;
+
+    /** 缩略图访问地址（未生成时自动回退原图地址） */
+    private String thumbUrl;
 
     /** 显示宽度（按 EXIF 方向修正），历史数据可能为空，前端用兜底比例 */
     private Integer width;

@@ -12,6 +12,7 @@ import com.aimcc.blog.mapper.PushCharacterMapper;
 import com.aimcc.blog.service.PushImportService;
 import com.aimcc.blog.util.ImageSize;
 import com.aimcc.blog.util.ImageSizeReader;
+import com.aimcc.blog.util.ThumbnailGenerator;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -128,11 +129,13 @@ public class PushImportServiceImpl implements PushImportService {
             } catch (IOException e) {
                 log.warn("过期候选图文件删除失败：{}", imageFile, e);
             }
+            ThumbnailGenerator.deleteQuietly(imageDir, candidate.getImagePath());
             candidate.setStatus(PushCandidate.STATUS_EXPIRED);
             pushCandidateMapper.updateById(candidate);
         }
 
-        deleteEmptyBatchDirs(imageDir);
+        deleteEmptyBatchDirs(imageDir.resolve(CANDIDATE_DIR));
+        deleteEmptyBatchDirs(imageDir.resolve(ThumbnailGenerator.THUMB_DIR).resolve(CANDIDATE_DIR));
         if (!expiredList.isEmpty()) {
             log.info("清理过期候选图 {} 张", expiredList.size());
         }
@@ -250,6 +253,7 @@ public class PushImportServiceImpl implements PushImportService {
         candidate.setTitle(entry.path("title").asText(""));
         candidate.setArtistName(entry.path("author").asText(""));
         candidate.setImagePath(CANDIDATE_DIR + "/" + candidateDir.getFileName() + "/" + fileName);
+        ThumbnailGenerator.generateQuietly(Path.of(properties.getImageDir()), candidate.getImagePath());
         ImageSize imageSize = ImageSizeReader.read(target).orElse(null);
         if (imageSize != null) {
             candidate.setWidth(imageSize.getWidth());
@@ -293,8 +297,7 @@ public class PushImportServiceImpl implements PushImportService {
         return existingPixivIds;
     }
 
-    private void deleteEmptyBatchDirs(Path imageDir) {
-        Path candidateRoot = imageDir.resolve(CANDIDATE_DIR);
+    private void deleteEmptyBatchDirs(Path candidateRoot) {
         if (!Files.isDirectory(candidateRoot)) {
             return;
         }
