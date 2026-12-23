@@ -41,6 +41,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PushFetchTriggerTask {
 
+    /**
+     * 自定义加载条件：只有配了非空的 github-token 才启用本定时任务（本地未配时直接跳过）。
+     * 不能用 @ConditionalOnProperty 是因为未配环境变量时该项值为空字符串 ""，需要用 hasText 判非空；
+     * 声明为 static 是因为 Spring 判断条件时外部类还没实例化。
+     */
     public static class GitHubTokenConfiguredCondition implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
