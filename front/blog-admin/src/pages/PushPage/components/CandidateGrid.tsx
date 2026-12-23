@@ -76,7 +76,8 @@ function CandidateCard({
       >
         <Image
           className="push-card__image"
-          src={candidate.imageUrl}
+          src={candidate.thumbUrl || candidate.imageUrl}
+          preview={{ src: candidate.imageUrl }}
           alt={candidate.title}
           loading="lazy"
         />

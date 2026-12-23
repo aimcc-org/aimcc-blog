@@ -41,6 +41,7 @@ interface Collection {
   title: string;
   artistName: string;
   imageUrl: string;
+  thumbUrl?: string;
   /** 真实显示宽高（后端已按 EXIF 修正），历史数据可能为 null，前端回退 3/4 */
   width?: number | null;
   height?: number | null;
@@ -106,7 +107,7 @@ function CollectionCard({ item, onOpen }: CollectionCardProps) {
     <figure className="cw__card" onClick={onOpen}>
       <img
         className="cw__image"
-        src={imageSource(item.imageUrl)}
+        src={imageSource(item.thumbUrl || item.imageUrl)}
         alt={item.title}
         loading="lazy"
         decoding="async"

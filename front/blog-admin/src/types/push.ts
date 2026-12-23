@@ -8,6 +8,8 @@ export interface PushCandidate {
   title: string;
   artistName: string;
   imageUrl: string;
+  /** 缩略图地址（未生成时后端自动回退原图地址） */
+  thumbUrl?: string;
   /** 真实显示宽高（后端已按 EXIF 修正），历史数据可能为 null，前端回退 3/4 */
   width?: number | null;
   height?: number | null;
@@ -40,6 +42,8 @@ export interface PushUploadedImage {
   title: string;
   characterName: string;
   imageUrl: string;
+  /** 缩略图地址（未生成时后端自动回退原图地址） */
+  thumbUrl?: string;
 }
 
 /** 新增/编辑角色的请求体；编辑时 enabled 也要整体带回，后端是全量覆盖 */
