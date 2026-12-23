@@ -46,19 +46,12 @@ jobs:
           max_pages="${{ inputs.max_pages || '5' }}"
           python tools/pixiv-characters/fetch.py --out "$RUNNER_TEMP/characters" --max-pages "$max_pages" $dry_run_flag
 
-      # 按北京时间分批（09 点前=1、09~14 点=2、之后=3），形如 chars-20261222-2
+      # 按北京时间生成批次号（形如 chars-20261223-1805），补零后字典序即时间顺序
       - name: Compute batch tag
         if: ${{ !inputs.dry_run && hashFiles('characters.zip') != '' }}
         run: |
           set -euo pipefail
-          bj_hour=$(date -u -d '+8 hours' +%-H)
-          slot=3
-          if [ "$bj_hour" -lt 9 ]; then
-            slot=1
-          elif [ "$bj_hour" -lt 14 ]; then
-            slot=2
-          fi
-          echo "RELEASE_TAG=chars-$(date -u -d '+8 hours' +%Y%m%d)-$slot" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=chars-$(date -u -d '+8 hours' +%Y%m%d-%H%M)" >> "$GITHUB_ENV"
 
       # 直接上传 zip 到服务器并立即入库，不再经 GitHub Release 中转
       - name: Upload batch to server
