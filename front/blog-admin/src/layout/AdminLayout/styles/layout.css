@@ -8,6 +8,14 @@ body {
   justify-content: center;
   padding: 24px;
 }
+.login-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 14px;
+}
 .workspace-content {
   padding: 24px;
   min-width: 0;

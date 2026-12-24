@@ -28,9 +28,10 @@ export default function App() {
   if (session.status === "loading")
     return (
       <div className="login-page">
-        <Spin tip="正在验证登录状态…">
-          <div style={{ minHeight: 100 }} />
-        </Spin>
+        <div className="login-loading">
+          <Spin size="large" />
+          <span>正在验证登录状态…</span>
+        </div>
       </div>
     );
   if (session.status === "login") return <LoginPage session={session} />;

@@ -10,8 +10,10 @@ export function useCharacters() {
   const [saving, setSaving] = useState(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
+  const reload = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const data = await pushService.listCharacters();
       setCharacters(data ?? []);
@@ -20,7 +22,9 @@ export function useCharacters() {
         cause instanceof Error ? cause.message : "角色列表加载失败",
       );
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -72,7 +76,7 @@ export function useCharacters() {
           await pushService.updateCharacter(editingId, payload);
           message.success(`已更新角色：${payload.name}`);
         }
-        await reload();
+        await reload(true);
         return true;
       } catch (cause) {
         message.error(cause instanceof Error ? cause.message : "保存失败");

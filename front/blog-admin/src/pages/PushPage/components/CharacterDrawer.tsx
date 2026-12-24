@@ -104,7 +104,7 @@ export default function CharacterDrawer({
           </Button>
         }
       >
-        {loading ? (
+        {loading && characters.length === 0 ? (
           <div className="push-admin__state">
             <Spin />
           </div>
