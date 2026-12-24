@@ -24,7 +24,7 @@ export default function CharacterForm({
   const [searchTag, setSearchTag] = useState(initial?.searchTag ?? "");
   const [sort, setSort] = useState<number>(initial?.sort ?? 0);
   const [fetchLimit, setFetchLimit] = useState<number>(
-    initial?.fetchLimit ?? 10,
+    initial?.fetchLimit ?? 30,
   );
   const [enabled, setEnabled] = useState<number>(initial?.enabled ?? 1);
 
@@ -95,7 +95,7 @@ export default function CharacterForm({
           max={50}
           precision={0}
           value={fetchLimit}
-          onChange={(value) => setFetchLimit(value ?? 10)}
+          onChange={(value) => setFetchLimit(value ?? 30)}
           style={{ width: "100%" }}
         />
       </div>

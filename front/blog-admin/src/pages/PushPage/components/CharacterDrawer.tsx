@@ -120,7 +120,7 @@ export default function CharacterDrawer({
                       {character.name}
                     </span>
                     <Tag color="blue" className="push-character-item__tag">
-                      {character.fetchLimit ?? 10}张
+                      {character.fetchLimit ?? 30}张
                     </Tag>
                   </div>
                   {character.series && (

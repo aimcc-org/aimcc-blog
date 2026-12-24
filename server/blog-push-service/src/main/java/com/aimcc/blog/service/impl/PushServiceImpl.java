@@ -79,7 +79,7 @@ public class PushServiceImpl implements PushService {
     private static final int MAX_NOTE_LENGTH = 500;
 
     /** 角色每次抓取张数的默认值与允许范围 */
-    private static final int DEFAULT_FETCH_LIMIT = 10;
+    private static final int DEFAULT_FETCH_LIMIT = 30;
     private static final int MIN_FETCH_LIMIT = 1;
     private static final int MAX_FETCH_LIMIT = 50;
 

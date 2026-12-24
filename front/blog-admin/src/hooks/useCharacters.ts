@@ -42,7 +42,7 @@ export function useCharacters() {
       series: character.series ?? "",
       searchTag: character.searchTag,
       sort: character.sort,
-      fetchLimit: character.fetchLimit ?? 10,
+      fetchLimit: character.fetchLimit ?? 30,
       enabled: nextEnabled,
     };
     try {
