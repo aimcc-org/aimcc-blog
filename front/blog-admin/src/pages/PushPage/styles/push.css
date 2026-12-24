@@ -16,6 +16,19 @@
   min-width: 0;
 }
 
+.push-admin__schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: 6px;
+  background: var(--ant-color-bg-container, #fff);
+  font-size: 13px;
+  color: var(--ant-color-text-secondary, #595959);
+}
+
 /* 近 7 天日期切换栏：桌面端一行平铺 + 右侧说明，移动端横向滑动不折行 */
 .push-date-bar {
   display: flex;

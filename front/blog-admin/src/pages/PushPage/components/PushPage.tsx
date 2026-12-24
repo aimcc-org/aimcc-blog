@@ -1,7 +1,8 @@
-import { Alert, Button, Space, Typography } from "antd";
+import { Alert, Button, Space, Switch, Typography } from "antd";
 import { useState } from "react";
 import { useCandidates } from "@/hooks/useCandidates";
 import { useCharacters } from "@/hooks/useCharacters";
+import { useFetchControl } from "@/hooks/useFetchControl";
 import { useUpload } from "@/hooks/useUpload";
 import CandidateGrid from "./CandidateGrid";
 import DateFilterBar from "./DateFilterBar";
@@ -12,6 +13,7 @@ import "../styles/push.css";
 export default function PushPage() {
   const candidates = useCandidates();
   const characters = useCharacters();
+  const fetchControl = useFetchControl();
   const upload = useUpload();
 
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -34,6 +36,23 @@ export default function PushPage() {
           </Typography.Text>
         </div>
         <Space wrap className="push-admin__actions">
+          <span className="push-admin__schedule">
+            <span>定时抓图</span>
+            <Switch
+              size="small"
+              checked={fetchControl.scheduleEnabled}
+              loading={
+                fetchControl.loadingSchedule || fetchControl.togglingSchedule
+              }
+              onChange={(checked) => void fetchControl.toggleSchedule(checked)}
+            />
+          </span>
+          <Button
+            onClick={() => void fetchControl.triggerNow()}
+            loading={fetchControl.triggering}
+          >
+            立即抓图
+          </Button>
           <Button
             onClick={() => void candidates.reload()}
             loading={candidates.loading}
@@ -92,6 +111,13 @@ export default function PushPage() {
         onSave={(editingId, payload) =>
           characters.saveCharacter(editingId, payload)
         }
+        onDelete={(character) => {
+          void characters.deleteCharacter(character).then((deleted) => {
+            if (deleted) {
+              void candidates.reload();
+            }
+          });
+        }}
       />
     </div>
   );

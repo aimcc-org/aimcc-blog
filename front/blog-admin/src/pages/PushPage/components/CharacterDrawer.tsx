@@ -3,6 +3,7 @@ import {
   Drawer,
   Empty,
   Modal,
+  Popconfirm,
   Spin,
   Switch,
   Tag,
@@ -24,6 +25,7 @@ interface CharacterDrawerProps {
     editingId: number | null,
     payload: PushCharacterPayload,
   ) => Promise<boolean>;
+  onDelete: (character: PushCharacter) => void;
 }
 
 type FormTarget = PushCharacter | "new" | null;
@@ -38,6 +40,7 @@ export default function CharacterDrawer({
   pendingId,
   onToggle,
   onSave,
+  onDelete,
 }: CharacterDrawerProps) {
   const [formTarget, setFormTarget] = useState<FormTarget>(null);
 
@@ -93,6 +96,22 @@ export default function CharacterDrawer({
                   <Button size="small" onClick={() => setFormTarget(character)}>
                     编辑
                   </Button>
+                  <Popconfirm
+                    title={`确定删除「${character.name}」吗？`}
+                    description="无收藏图时将连同其未收藏候选图一起清理。"
+                    okText="删除"
+                    cancelText="取消"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => onDelete(character)}
+                  >
+                    <Button
+                      size="small"
+                      danger
+                      loading={pendingId === character.id}
+                    >
+                      删除
+                    </Button>
+                  </Popconfirm>
                 </div>
               </li>
             ))}

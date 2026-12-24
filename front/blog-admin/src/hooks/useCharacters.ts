@@ -84,6 +84,21 @@ export function useCharacters() {
     [reload],
   );
 
+  const deleteCharacter = useCallback(async (character: PushCharacter) => {
+    setPendingId(character.id);
+    try {
+      await pushService.deleteCharacter(character.id);
+      setCharacters((list) => list.filter((item) => item.id !== character.id));
+      message.success(`已删除角色：${character.name}`);
+      return true;
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : "删除失败");
+      return false;
+    } finally {
+      setPendingId(null);
+    }
+  }, []);
+
   return {
     characters,
     loading,
@@ -92,5 +107,6 @@ export function useCharacters() {
     reload,
     toggleEnabled,
     saveCharacter,
+    deleteCharacter,
   };
 }

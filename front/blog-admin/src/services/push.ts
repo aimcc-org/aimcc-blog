@@ -45,6 +45,9 @@ export const pushService = {
       body: JSON.stringify(payload),
     }),
 
+  deleteCharacter: (id: number) =>
+    adminFetch<void>(`/push/characters/${id}`, { method: "DELETE" }),
+
   uploadCollections: (characterId: number, files: File[]) => {
     const form = new FormData();
     form.append("characterId", String(characterId));
@@ -60,4 +63,14 @@ export const pushService = {
   /** 删除刚上传的收藏图：后端会同时删数据库记录和磁盘文件 */
   deleteCollection: (id: number) =>
     adminFetch<void>(`/push/collections/${id}`, { method: "DELETE" }),
+
+  getFetchSchedule: () => adminFetch<boolean>("/push/fetch/schedule"),
+
+  setFetchSchedule: (enabled: boolean) =>
+    adminFetch<boolean>(`/push/fetch/schedule?enabled=${enabled}`, {
+      method: "PUT",
+    }),
+
+  triggerFetch: () =>
+    adminFetch<void>("/push/fetch/trigger", { method: "POST" }),
 };
