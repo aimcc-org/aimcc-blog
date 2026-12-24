@@ -30,6 +30,47 @@ interface CharacterDrawerProps {
 
 type FormTarget = PushCharacter | "new" | null;
 
+function EditIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+    </svg>
+  );
+}
+
+function DeleteIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    </svg>
+  );
+}
+
 /** 角色管理抽屉：列表启停 + 新增/编辑表单（同一时刻只展开一个表单） */
 export default function CharacterDrawer({
   open,
@@ -75,27 +116,39 @@ export default function CharacterDrawer({
               <li className="push-character-item" key={character.id}>
                 <div className="push-character-item__info">
                   <div className="push-character-item__name">
-                    {character.name}
-                    <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-                      每次 {character.fetchLimit ?? 10} 张
+                    <span className="push-character-item__title">
+                      {character.name}
+                    </span>
+                    <Tag color="blue" className="push-character-item__tag">
+                      {character.fetchLimit ?? 10}张
                     </Tag>
-                    {character.enabled !== 1 && <Tag>已停用</Tag>}
                   </div>
-                  <Typography.Text type="secondary" ellipsis>
-                    {[character.series, character.code]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Typography.Text>
+                  {character.series && (
+                    <Typography.Text
+                      type="secondary"
+                      ellipsis
+                      className="push-character-item__series"
+                      title={character.series}
+                    >
+                      {character.series}
+                    </Typography.Text>
+                  )}
                 </div>
                 <div className="push-character-item__actions">
                   <Switch
+                    size="small"
                     checked={character.enabled === 1}
                     loading={pendingId === character.id}
                     onChange={() => onToggle(character)}
                   />
-                  <Button size="small" onClick={() => setFormTarget(character)}>
-                    编辑
-                  </Button>
+                  <Button
+                    size="small"
+                    type="text"
+                    aria-label={`编辑${character.name}`}
+                    title="编辑"
+                    icon={<EditIcon />}
+                    onClick={() => setFormTarget(character)}
+                  />
                   <Popconfirm
                     title={`确定删除「${character.name}」吗？`}
                     description="无收藏图时将连同其未收藏候选图一起清理。"
@@ -106,11 +159,13 @@ export default function CharacterDrawer({
                   >
                     <Button
                       size="small"
+                      type="text"
                       danger
+                      aria-label={`删除${character.name}`}
+                      title="删除"
+                      icon={<DeleteIcon />}
                       loading={pendingId === character.id}
-                    >
-                      删除
-                    </Button>
+                    />
                   </Popconfirm>
                 </div>
               </li>

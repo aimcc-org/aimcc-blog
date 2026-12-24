@@ -304,7 +304,7 @@
 .push-character-item__info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -312,28 +312,35 @@
 .push-character-item__name {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 6px;
+  min-width: 0;
   font-weight: 600;
+}
+
+.push-character-item__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.push-character-item__tag {
+  margin-inline-end: 0;
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 18px;
+  padding-inline: 6px;
+}
+
+.push-character-item__series {
+  display: block;
+  font-size: 12px;
 }
 
 .push-character-item__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-shrink: 0;
-}
-
-@media (max-width: 575px) {
-  .push-character-item {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .push-character-item__actions {
-    justify-content: flex-end;
-  }
 }
 
 .push-character-modal-form {
