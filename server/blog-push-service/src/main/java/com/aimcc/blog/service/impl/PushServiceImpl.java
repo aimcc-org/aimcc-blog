@@ -501,6 +501,43 @@ public class PushServiceImpl implements PushService {
         }
     }
 
+    @Override
+    @Transactional
+    public void deleteCharacter(Long id) {
+        PushCharacter existing = pushCharacterMapper.selectById(id);
+        if (existing == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "角色不存在");
+        }
+
+        LambdaQueryWrapper<PushCollection> collectionQuery = new LambdaQueryWrapper<>();
+        collectionQuery.eq(PushCollection::getCharacterId, id);
+        long collectionCount = pushCollectionMapper.selectCount(collectionQuery);
+        if (collectionCount > 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST,
+                    "该角色还有 " + collectionCount + " 张收藏图，请先删除收藏或改为停用");
+        }
+
+        LambdaQueryWrapper<PushCandidate> candidateQuery = new LambdaQueryWrapper<>();
+        candidateQuery.eq(PushCandidate::getCharacterId, id);
+        List<PushCandidate> candidates = pushCandidateMapper.selectList(candidateQuery);
+
+        pushCandidateMapper.delete(candidateQuery);
+        pushCharacterMapper.deleteById(id);
+
+        Path rootDir = Path.of(pushImportProperties.getImageDir());
+        for (PushCandidate candidate : candidates) {
+            if (candidate.getStatus() != null && candidate.getStatus() == PushCandidate.STATUS_PENDING) {
+                Path imageFile = rootDir.resolve(candidate.getImagePath());
+                try {
+                    Files.deleteIfExists(imageFile);
+                } catch (IOException e) {
+                    log.warn("删除角色时清理候选图文件失败：{}", imageFile, e);
+                }
+                ThumbnailGenerator.deleteQuietly(rootDir, candidate.getImagePath());
+            }
+        }
+    }
+
     /**
      * 把图片从候选目录挪到收藏目录，返回收藏后的相对路径。
      * 文件名统一用「作品编号.扩展名」，同一张作品只会收藏一次，不会重名

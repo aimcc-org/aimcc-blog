@@ -1,21 +1,18 @@
 package com.aimcc.blog.task;
 
+import com.aimcc.blog.common.ErrorCode;
 import com.aimcc.blog.config.PushFetchTriggerProperties;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
+import com.aimcc.blog.exception.BizException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.annotation.Condition;
-import org.springframework.context.annotation.ConditionContext;
-import org.springframework.context.annotation.Conditional;
-import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.net.URI;
@@ -30,29 +27,16 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 按北京时间尝试触发 GitHub Actions；共享 Redis 锁保证同一个时间槽最多只有一台发起请求。
- * 实际抓图仍由 GitHub 海外 runner 执行。
- * GitHub token 只从服务器环境配置读取。
+ * 触发 GitHub Actions 抓图任务（支持定时触发与管理后台手动触发）。
+ * 定时开关存放在 Redis，可在页面实时切换；实际抓图仍由 GitHub 海外 runner 执行。
  */
 @Slf4j
 @Component
 @EnableScheduling
-@Conditional(PushFetchTriggerTask.GitHubTokenConfiguredCondition.class)
 @RequiredArgsConstructor
 public class PushFetchTriggerTask {
 
-    /**
-     * 自定义加载条件：只有配了非空的 github-token 才启用本定时任务（本地未配时直接跳过）。
-     * 不能用 @ConditionalOnProperty 是因为未配环境变量时该项值为空字符串 ""，需要用 hasText 判非空；
-     * 声明为 static 是因为 Spring 判断条件时外部类还没实例化。
-     */
-    public static class GitHubTokenConfiguredCondition implements Condition {
-        @Override
-        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return StringUtils.hasText(context.getEnvironment().getProperty("push.fetch-trigger.github-token"));
-        }
-    }
-
+    private static final String SCHEDULE_ENABLED_KEY = "push:fetch:schedule:enabled";
     private static final String LOCK_KEY_PREFIX = "push:fetch:dispatch:";
     private static final Duration LOCK_TTL = Duration.ofHours(26);
     private static final int MAX_ATTEMPTS = 3;
@@ -69,12 +53,40 @@ public class PushFetchTriggerTask {
     private final ObjectMapper objectMapper;
     private final PushFetchTriggerProperties properties;
 
+    /** 查询定时抓图开关（Redis 未设置时默认开启） */
+    public boolean isScheduleEnabled() {
+        String value = redisTemplate.opsForValue().get(SCHEDULE_ENABLED_KEY);
+        return !"false".equalsIgnoreCase(value);
+    }
+
+    /** 切换定时抓图开关，立即生效 */
+    public void setScheduleEnabled(boolean enabled) {
+        redisTemplate.opsForValue().set(SCHEDULE_ENABLED_KEY, String.valueOf(enabled));
+        log.info("定时抓图开关已设为：{}", enabled ? "开启" : "关闭");
+    }
+
+    /** 管理后台手动触发一次抓图（不受定时开关与时间槽锁限制） */
+    public void triggerManually() {
+        String githubToken = properties.getGithubToken();
+        if (githubToken == null || githubToken.isBlank()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "未配置 PUSH_FETCH_GITHUB_TOKEN，无法触发抓图");
+        }
+        String slot = "manual-" + LocalDateTime.now(ZONE).format(SLOT_FORMAT);
+        boolean accepted = dispatchWithRetry(githubToken, slot);
+        if (!accepted) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "触发 GitHub 抓图失败，请稍后重试");
+        }
+    }
+
     /** 每天北京时间 06:30、10:30、17:30 触发；cron 可通过环境变量调整 */
     @Scheduled(cron = "${push.fetch-trigger.cron:0 30 6,10,17 * * *}", zone = "Asia/Shanghai")
     public void trigger() {
+        if (!isScheduleEnabled()) {
+            log.info("定时抓图开关已关闭，跳过本次触发");
+            return;
+        }
         String githubToken = properties.getGithubToken();
         if (githubToken == null || githubToken.isBlank()) {
-            log.warn("未配置 PUSH_FETCH_GITHUB_TOKEN，跳过本次 GitHub 抓图触发");
             return;
         }
 

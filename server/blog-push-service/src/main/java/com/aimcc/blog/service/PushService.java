@@ -76,4 +76,9 @@ public interface PushService {
      * 修改角色
      */
     void updateCharacter(Long id, PushCharacterRequest request);
+
+    /**
+     * 删除角色：存在收藏图时拒绝删除；无收藏图时清理该角色候选图记录与磁盘文件后删除
+     */
+    void deleteCharacter(Long id);
 }

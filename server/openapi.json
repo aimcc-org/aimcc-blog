@@ -415,6 +415,35 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "admin-push-character-controller"
+        ],
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultVoid"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/admin/push/batches/upload": {
@@ -451,6 +480,74 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/push/fetch/schedule": {
+      "get": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "getFetchSchedule",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "setFetchSchedule",
+        "parameters": [
+          {
+            "name": "enabled",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/push/fetch/trigger": {
+      "post": {
+        "tags": [
+          "admin-push-controller"
+        ],
+        "operationId": "triggerFetch",
         "responses": {
           "200": {
             "description": "OK",

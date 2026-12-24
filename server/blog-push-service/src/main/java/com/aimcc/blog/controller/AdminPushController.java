@@ -8,6 +8,7 @@ import com.aimcc.blog.dto.PushedCheckRequest;
 import com.aimcc.blog.dto.PushedCheckVO;
 import com.aimcc.blog.service.PushImportService;
 import com.aimcc.blog.service.PushService;
+import com.aimcc.blog.task.PushFetchTriggerTask;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -39,6 +41,8 @@ public class AdminPushController {
     private final PushService pushService;
 
     private final PushImportService pushImportService;
+
+    private final PushFetchTriggerTask pushFetchTriggerTask;
 
     /** 某一天的候选图（还没收藏也没过期的），按页返回；不传 date 就是今天 */
     @GetMapping("/candidates")
@@ -93,6 +97,26 @@ public class AdminPushController {
     @DeleteMapping("/collections/{id}")
     public ApiResult<Void> deleteCollection(@PathVariable Long id) {
         pushService.deleteCollection(id);
+        return ApiResult.ok();
+    }
+
+    /** 查询定时抓图开关状态 */
+    @GetMapping("/fetch/schedule")
+    public ApiResult<Boolean> getFetchSchedule() {
+        return ApiResult.ok(pushFetchTriggerTask.isScheduleEnabled());
+    }
+
+    /** 切换定时抓图开关状态 */
+    @PutMapping("/fetch/schedule")
+    public ApiResult<Boolean> setFetchSchedule(@RequestParam boolean enabled) {
+        pushFetchTriggerTask.setScheduleEnabled(enabled);
+        return ApiResult.ok(enabled);
+    }
+
+    /** 手动立即触发一次 GitHub 抓图任务 */
+    @PostMapping("/fetch/trigger")
+    public ApiResult<Void> triggerFetch() {
+        pushFetchTriggerTask.triggerManually();
         return ApiResult.ok();
     }
 }

@@ -5,6 +5,7 @@ import com.aimcc.blog.dto.PushCharacterRequest;
 import com.aimcc.blog.dto.PushCharacterVO;
 import com.aimcc.blog.service.PushService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,6 +55,13 @@ public class AdminPushCharacterController {
     @PutMapping("/{id}")
     public ApiResult<Void> update(@PathVariable Long id, @RequestBody PushCharacterRequest request) {
         pushService.updateCharacter(id, request);
+        return ApiResult.ok();
+    }
+
+    /** 删除角色（存在收藏图时会拒绝删除） */
+    @DeleteMapping("/{id}")
+    public ApiResult<Void> delete(@PathVariable Long id) {
+        pushService.deleteCharacter(id);
         return ApiResult.ok();
     }
 }
