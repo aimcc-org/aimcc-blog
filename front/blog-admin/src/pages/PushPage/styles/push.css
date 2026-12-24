@@ -304,21 +304,36 @@
 .push-character-item__info {
   display: flex;
   flex-direction: column;
+  gap: 4px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .push-character-item__name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   font-weight: 600;
 }
 
 .push-character-item__actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+@media (max-width: 575px) {
+  .push-character-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .push-character-item__actions {
+    justify-content: flex-end;
+  }
 }
 
 .push-character-modal-form {
