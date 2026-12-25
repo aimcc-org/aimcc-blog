@@ -813,6 +813,37 @@
         }
       }
     },
+    "/admin/push/characters/rotate": {
+      "post": {
+        "tags": [
+          "admin-push-character-controller"
+        ],
+        "operationId": "rotate",
+        "parameters": [
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResultListPushCharacterVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/push/candidates": {
       "get": {
         "tags": [

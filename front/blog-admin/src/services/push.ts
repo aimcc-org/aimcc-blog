@@ -48,6 +48,13 @@ export const pushService = {
   deleteCharacter: (id: number) =>
     adminFetch<void>(`/push/characters/${id}`, { method: "DELETE" }),
 
+  rotateCharacters: (count?: number) => {
+    const query = count === undefined ? "" : `?count=${count}`;
+    return adminFetch<PushCharacter[]>(`/push/characters/rotate${query}`, {
+      method: "POST",
+    });
+  },
+
   uploadCollections: (characterId: number, files: File[]) => {
     const form = new FormData();
     form.append("characterId", String(characterId));

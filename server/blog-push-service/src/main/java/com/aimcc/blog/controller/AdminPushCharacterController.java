@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -63,5 +64,11 @@ public class AdminPushCharacterController {
     public ApiResult<Void> delete(@PathVariable Long id) {
         pushService.deleteCharacter(id);
         return ApiResult.ok();
+    }
+
+    /** 顺序换一批启用角色（从排在最靠后的已启用角色往下顺延，默认 5 个） */
+    @PostMapping("/rotate")
+    public ApiResult<List<PushCharacterVO>> rotate(@RequestParam(required = false) Integer count) {
+        return ApiResult.ok(pushService.rotateEnabledCharacters(count));
     }
 }

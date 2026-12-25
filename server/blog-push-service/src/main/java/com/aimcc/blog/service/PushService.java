@@ -81,4 +81,9 @@ public interface PushService {
      * 删除角色：存在收藏图时拒绝删除；无收藏图时清理该角色候选图记录与磁盘文件后删除
      */
     void deleteCharacter(Long id);
+
+    /**
+     * 顺序换一批启用角色：从排在最靠后的已启用角色往下顺延启用 count 个（默认 5 个），其余停用
+     */
+    List<PushCharacterVO> rotateEnabledCharacters(Integer count);
 }

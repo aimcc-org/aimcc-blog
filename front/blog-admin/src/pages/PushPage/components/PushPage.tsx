@@ -106,6 +106,7 @@ export default function PushPage() {
         characters={characters.characters}
         loading={characters.loading}
         saving={characters.saving}
+        rotating={characters.rotating}
         pendingId={characters.pendingId}
         onToggle={(character) => void characters.toggleEnabled(character)}
         onSave={(editingId, payload) =>
@@ -118,6 +119,7 @@ export default function PushPage() {
             }
           });
         }}
+        onRotate={() => void characters.rotateCharacters()}
       />
     </div>
   );

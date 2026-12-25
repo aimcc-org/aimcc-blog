@@ -83,6 +83,10 @@ public class PushServiceImpl implements PushService {
     private static final int MIN_FETCH_LIMIT = 1;
     private static final int MAX_FETCH_LIMIT = 50;
 
+    /** 换一批角色时每批默认数量与上限 */
+    private static final int DEFAULT_ROTATE_COUNT = 5;
+    private static final int MAX_ROTATE_COUNT = 50;
+
     /** 每次请求允许检查的最大编号数，限制免登录接口的查询规模 */
     private static final int MAX_PIXIV_IDS_PER_REQUEST = 2000;
 
@@ -536,6 +540,56 @@ public class PushServiceImpl implements PushService {
                 ThumbnailGenerator.deleteQuietly(rootDir, candidate.getImagePath());
             }
         }
+    }
+
+    @Override
+    @Transactional
+    public List<PushCharacterVO> rotateEnabledCharacters(Integer count) {
+        int batchCount = DEFAULT_ROTATE_COUNT;
+        if (count != null) {
+            if (count < 1 || count > MAX_ROTATE_COUNT) {
+                throw new BizException(ErrorCode.BAD_REQUEST,
+                        "每批切换数量必须在 1~" + MAX_ROTATE_COUNT + " 之间");
+            }
+            batchCount = count;
+        }
+
+        List<PushCharacter> characters = loadSortedCharacters();
+        if (characters.isEmpty()) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "还没有可切换的角色");
+        }
+
+        int total = characters.size();
+        int lastEnabledIndex = -1;
+        for (int i = 0; i < total; i++) {
+            Integer enabled = characters.get(i).getEnabled();
+            if (enabled != null && enabled == 1) {
+                lastEnabledIndex = i;
+            }
+        }
+
+        int startIndex = lastEnabledIndex >= 0 ? (lastEnabledIndex + 1) % total : 0;
+        int actualCount = Math.min(batchCount, total);
+
+        Set<Long> nextEnabledIds = new HashSet<>();
+        List<PushCharacterVO> rotatedList = new ArrayList<>();
+        for (int i = 0; i < actualCount; i++) {
+            PushCharacter target = characters.get((startIndex + i) % total);
+            nextEnabledIds.add(target.getId());
+            PushCharacterVO vo = toCharacterVO(target);
+            vo.setEnabled(1);
+            rotatedList.add(vo);
+        }
+
+        for (PushCharacter character : characters) {
+            int targetEnabled = nextEnabledIds.contains(character.getId()) ? 1 : 0;
+            Integer currentEnabled = character.getEnabled();
+            if (currentEnabled == null || currentEnabled != targetEnabled) {
+                character.setEnabled(targetEnabled);
+                pushCharacterMapper.updateById(character);
+            }
+        }
+        return rotatedList;
     }
 
     /**

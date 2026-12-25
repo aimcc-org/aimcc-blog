@@ -4,6 +4,7 @@ import {
   Empty,
   Modal,
   Popconfirm,
+  Space,
   Spin,
   Switch,
   Tag,
@@ -19,6 +20,7 @@ interface CharacterDrawerProps {
   characters: PushCharacter[];
   loading: boolean;
   saving: boolean;
+  rotating: boolean;
   pendingId: number | null;
   onToggle: (character: PushCharacter) => void;
   onSave: (
@@ -26,6 +28,7 @@ interface CharacterDrawerProps {
     payload: PushCharacterPayload,
   ) => Promise<boolean>;
   onDelete: (character: PushCharacter) => void;
+  onRotate: () => void;
 }
 
 type FormTarget = PushCharacter | "new" | null;
@@ -78,10 +81,12 @@ export default function CharacterDrawer({
   characters,
   loading,
   saving,
+  rotating,
   pendingId,
   onToggle,
   onSave,
   onDelete,
+  onRotate,
 }: CharacterDrawerProps) {
   const [formTarget, setFormTarget] = useState<FormTarget>(null);
 
@@ -99,9 +104,23 @@ export default function CharacterDrawer({
         }}
         width={480}
         extra={
-          <Button type="primary" onClick={() => setFormTarget("new")}>
-            新增角色
-          </Button>
+          <Space size={8}>
+            <Button
+              size="small"
+              loading={rotating}
+              disabled={characters.length === 0}
+              onClick={onRotate}
+            >
+              换一批
+            </Button>
+            <Button
+              size="small"
+              type="primary"
+              onClick={() => setFormTarget("new")}
+            >
+              新增角色
+            </Button>
+          </Space>
         }
       >
         {loading && characters.length === 0 ? (

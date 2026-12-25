@@ -8,6 +8,7 @@ export function useCharacters() {
   const [characters, setCharacters] = useState<PushCharacter[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [rotating, setRotating] = useState(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
 
   const reload = useCallback(async (silent = false) => {
@@ -103,14 +104,38 @@ export function useCharacters() {
     }
   }, []);
 
+  const rotateCharacters = useCallback(async (count?: number) => {
+    setRotating(true);
+    try {
+      const rotated = (await pushService.rotateCharacters(count)) ?? [];
+      const enabledIds = new Set(rotated.map((item) => item.id));
+      setCharacters((list) =>
+        list.map((item) => ({
+          ...item,
+          enabled: enabledIds.has(item.id) ? 1 : 0,
+        })),
+      );
+      if (rotated.length > 0) {
+        const names = rotated.map((item) => item.name).join("、");
+        message.success(`已换一批（${rotated.length}个）：${names}`);
+      }
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : "换一批失败");
+    } finally {
+      setRotating(false);
+    }
+  }, []);
+
   return {
     characters,
     loading,
     saving,
+    rotating,
     pendingId,
     reload,
     toggleEnabled,
     saveCharacter,
     deleteCharacter,
+    rotateCharacters,
   };
 }
