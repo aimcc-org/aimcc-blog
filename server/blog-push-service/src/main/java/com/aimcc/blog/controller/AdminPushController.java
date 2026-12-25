@@ -6,8 +6,9 @@ import com.aimcc.blog.dto.PushCollectRequest;
 import com.aimcc.blog.dto.PushCollectionVO;
 import com.aimcc.blog.dto.PushedCheckRequest;
 import com.aimcc.blog.dto.PushedCheckVO;
+import com.aimcc.blog.service.PushCandidateService;
+import com.aimcc.blog.service.PushCollectionService;
 import com.aimcc.blog.service.PushImportService;
-import com.aimcc.blog.service.PushService;
 import com.aimcc.blog.task.PushFetchTriggerTask;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -38,7 +39,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminPushController {
 
-    private final PushService pushService;
+    private final PushCandidateService pushCandidateService;
+
+    private final PushCollectionService pushCollectionService;
 
     private final PushImportService pushImportService;
 
@@ -54,13 +57,13 @@ public class AdminPushController {
         if (size > 100) {
             size = 100;
         }
-        return ApiResult.ok(pushService.listCandidates(date, page, size));
+        return ApiResult.ok(pushCandidateService.listCandidates(date, page, size));
     }
 
     /** 批量查询哪些 Pixiv 作品已推送过；供 GitHub 抓图任务过滤历史作品 */
     @PostMapping("/pushed/check")
     public ApiResult<PushedCheckVO> checkPushed(@RequestBody(required = false) PushedCheckRequest request) {
-        return ApiResult.ok(pushService.checkPushed(request));
+        return ApiResult.ok(pushCandidateService.checkPushed(request));
     }
 
     /** 接收 GitHub 抓图任务直传的 zip 图包并立即入库 */
@@ -79,7 +82,7 @@ public class AdminPushController {
         if (request != null) {
             note = request.getNote();
         }
-        return ApiResult.ok(pushService.collect(id, note));
+        return ApiResult.ok(pushCandidateService.collect(id, note));
     }
 
     /**
@@ -90,13 +93,13 @@ public class AdminPushController {
     public ApiResult<List<PushCollectionVO>> upload(
             @RequestParam Long characterId,
             @RequestParam("files") List<MultipartFile> files) {
-        return ApiResult.ok(pushService.uploadCollections(characterId, files));
+        return ApiResult.ok(pushCollectionService.uploadCollections(characterId, files));
     }
 
     /** 删除一条收藏：记录和图片文件一起删 */
     @DeleteMapping("/collections/{id}")
     public ApiResult<Void> deleteCollection(@PathVariable Long id) {
-        pushService.deleteCollection(id);
+        pushCollectionService.deleteCollection(id);
         return ApiResult.ok();
     }
 

@@ -3,7 +3,8 @@ package com.aimcc.blog.controller;
 import com.aimcc.blog.common.ApiResult;
 import com.aimcc.blog.dto.PushCharacterVO;
 import com.aimcc.blog.dto.PushCollectionVO;
-import com.aimcc.blog.service.PushService;
+import com.aimcc.blog.service.PushCharacterService;
+import com.aimcc.blog.service.PushCollectionService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +27,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PublicPushController {
 
-    private final PushService pushService;
+    private final PushCollectionService pushCollectionService;
+
+    private final PushCharacterService pushCharacterService;
 
     /** 收藏墙分页列表；characterId 可选，只看某个角色的收藏 */
     @GetMapping("/collections")
@@ -37,7 +40,7 @@ public class PublicPushController {
         if (size > 100) {
             size = 100;
         }
-        return ApiResult.ok(pushService.listCollections(characterId, page, size));
+        return ApiResult.ok(pushCollectionService.listCollections(characterId, page, size));
     }
 
     /**
@@ -48,6 +51,6 @@ public class PublicPushController {
      */
     @GetMapping("/characters")
     public ApiResult<List<PushCharacterVO>> characters() {
-        return ApiResult.ok(pushService.listCharacters());
+        return ApiResult.ok(pushCharacterService.listCharacters());
     }
 }
